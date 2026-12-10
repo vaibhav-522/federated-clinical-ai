@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FedCare — Federated Clinical Early-Warning Dashboard</title>
+<style>
+/* ===================== Design tokens & base (light clinical) ============= */
+:root{
+  --bg:#f4f7fb;
+  --bg2:#eef2f8;
+  --panel:#ffffff;
+  --panel2:#eef2f7;
+  --line:#d7dee9;
+  --line-strong:#b9c4d4;
+  --text:#0f172a;
+  --muted:#55637a;            /* 5.9:1 on white — AA for small text */
+  --teal:#0f766e;
+  --teal-bright:#0d9488;
+  --cyan:#0369a1;
+  --amber:#b45309;
+  --red:#b91c1c;
+  --violet:#6d28d9;
+  --green:#15803d;
+  --focus:#0369a1;
+  --shadow:0 1px 2px rgba(15,23,42,.06), 0 4px 16px rgba(15,23,42,.06);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  background:
+    radial-gradient(1200px 500px at 85% -10%, rgba(2,132,199,.07), transparent 60%),
+    radial-gradient(900px 420px at 0% 0%, rgba(13,148,136,.06), transparent 55%),
+    var(--bg);
+  color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,"Apple Color Emoji","Segoe UI Emoji",sans-serif;
+  font-size:15px;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1280px;margin:0 auto;padding:0 24px 64px}
+h1,h2,h3{margin:0;font-weight:650;letter-spacing:.2px}
+h2{font-size:17px}
+h3{font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);font-weight:600}
+a{color:var(--cyan)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace}
+.muted{color:var(--muted)}
+.small{font-size:12.5px}
+.tiny{font-size:11.5px}
+
+/* ---- accessibility utilities ---- */
+.vh{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+.skip{
+  position:absolute;left:12px;top:-60px;z-index:100;
+  background:var(--text);color:#fff;padding:10px 16px;border-radius:0 0 8px 8px;
+  font-weight:600;font-size:14px;text-decoration:none;transition:top .15s ease;
+}
+.skip:focus{top:0}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+main:focus{outline:none}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+
+/* ===================== Header ===================== */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  background:rgba(255,255,255,.94);backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--line);
+  box-shadow:0 1px 3px rgba(15,23,42,.05);
+}
+.topbar .inner{max-width:1280px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px}
+.brand .logo{width:30px;height:30px;flex:0 0 30px}
+.brand .name{font-size:16px;font-weight:700;letter-spacing:.4px}
+.brand .sub{font-size:11px;color:var(--muted);letter-spacing:.14em;text-transform:uppercase}
+.keybox{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+select{
+  background:var(--panel);color:var(--text);border:1px solid var(--line-strong);
+  border-radius:8px;padding:7px 10px;font-size:13.5px;font-family:inherit;
+}
+select:hover{border-color:var(--cyan)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);color:var(--muted)}
+.pill .dot{width:7px;height:7px;border-radius:50%;background:var(--teal-bright)}
+
+/* ===================== Banner / tabs ===================== */
+.banner{
+  background:#fffbeb;border-bottom:1px solid #fcd34d;color:#92400e;
+  padding:10px 24px;font-size:13.5px;text-align:center;font-weight:500;
+}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:18px 0 20px;flex-wrap:wrap}
+.tab{
+  background:none;border:none;border-bottom:3px solid transparent;color:var(--muted);
+  font:inherit;font-size:14.5px;padding:11px 15px;cursor:pointer;border-radius:6px 6px 0 0;
+}
+.tab:hover{color:var(--text);background:rgba(13,148,136,.06)}
+.tab.active{color:var(--teal);border-bottom-color:var(--teal);font-weight:650}
+.tab:focus-visible{outline-offset:-3px}
+.tab .lock{font-size:10px;opacity:.85;margin-left:5px;background:var(--panel2);border:1px solid var(--line);padding:1px 6px;border-radius:999px}
+.tabpanel[hidden]{display:none}
+.tabpanel:focus-visible{outline-offset:4px}
+
+/* ===================== Cards / layout ===================== */
+.grid{display:grid;gap:14px}
+.cards{grid-template-columns:repeat(auto-fit,minmax(215px,1fr))}
+.card{
+  background:var(--panel);
+  border:1px solid var(--line);border-radius:12px;padding:15px 17px;
+  box-shadow:var(--shadow);
+}
+.card .k{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:600}
+.card .v{font-size:27px;font-weight:700;margin-top:6px;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.card .s{font-size:12.5px;color:var(--muted);margin-top:3px}
+.v.teal{color:var(--teal)}.v.cyan{color:var(--cyan)}.v.amber{color:var(--amber)}
+.v.red{color:var(--red)}.v.green{color:var(--green)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:17px 19px;margin-top:14px;box-shadow:var(--shadow)}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:1000px){.cols2{grid-template-columns:1fr}}
+
+/* ===================== Tables ===================== */
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:10px 11px;border-bottom:1px solid var(--line)}
+th{font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:650;background:var(--bg2)}
+thead th{border-bottom:2px solid var(--line-strong)}
+tbody tr:hover{background:rgba(13,148,136,.055)}
+tr.clickable{cursor:pointer}
+tr.clickable:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
+tr.selected{background:rgba(13,148,136,.10);box-shadow:inset 3px 0 0 var(--teal-bright)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:650;border:1px solid transparent}
+.badge.ok{background:#ecfdf5;color:#15803d;border-color:#a7f3d0}
+.badge.bad{background:#fef2f2;color:#b91c1c;border-color:#fecaca}
+.badge.warn{background:#fffbeb;color:#b45309;border-color:#fde68a}
+.badge.info{background:#eff6ff;color:#0369a1;border-color:#bfdbfe}
+.badge.mute{background:#f1f5f9;color:#475569;border-color:#e2e8f0}
+
+/* ===================== Controls ===================== */
+.seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:9px;overflow:hidden;background:var(--panel)}
+.seg button{
+  background:none;border:none;color:var(--muted);font:inherit;font-size:13px;font-weight:500;
+  padding:8px 14px;cursor:pointer;border-right:1px solid var(--line);
+}
+.seg button:last-child{border-right:none}
+.seg button.active{background:rgba(13,148,136,.14);color:var(--teal);font-weight:650}
+.seg button:hover{color:var(--text);background:rgba(13,148,136,.07)}
+.seg button:focus-visible{outline-offset:-3px}
+.ghostbtn{background:var(--panel);border:1px solid var(--line-strong);color:var(--muted);border-radius:8px;font:inherit;font-size:12.5px;padding:6px 12px;cursor:pointer}
+.ghostbtn:hover{color:var(--teal);border-color:var(--teal);background:rgba(13,148,136,.06)}
+
+/* ===================== States ===================== */
+.state{padding:26px 8px;color:var(--muted);font-size:13.5px;text-align:center}
+.state.err{color:var(--red);font-weight:500}
+.state .hint{display:block;margin-top:6px;font-size:12.5px;opacity:.9}
+.spinner{
+  width:16px;height:16px;border-radius:50%;border:2px solid rgba(13,148,136,.25);
+  border-top-color:var(--teal-bright);display:inline-block;vertical-align:-3px;margin-right:8px;
+  animation:spin .8s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ===================== Charts / svg ===================== */
+.chart{width:100%;overflow-x:auto}
+.chart svg{display:block;max-width:100%;height:auto}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:8px}
+.legend .it{display:flex;align-items:center;gap:6px}
+.legend .sw{width:14px;height:3px;border-radius:2px;display:inline-block}
+.legend .sw.sq{width:10px;height:10px;border-radius:2px}
+.tooltip{
+  position:fixed;z-index:99;pointer-events:none;
+  background:#fff;border:1px solid var(--line-strong);border-radius:8px;
+  padding:8px 11px;font-size:12.5px;color:var(--text);
+  box-shadow:0 10px 30px rgba(15,23,42,.18);white-space:nowrap;
+}
+.tooltip .t{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.tooltip b{color:var(--text)}
+
+/* ===================== Patient detail ===================== */
+.detail-meta{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 4px}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:5px 11px;font-size:12.5px;color:var(--muted)}
+.chip b{color:var(--text);font-weight:650}
+.callout{
+  background:rgba(13,148,136,.07);border:1px solid rgba(13,148,136,.35);
+  border-left:4px solid var(--teal-bright);border-radius:8px;padding:13px 15px;font-size:14px;line-height:1.6;
+}
+.callout b{color:var(--teal)}
+.notes li{margin:6px 0;color:var(--muted);font-size:13.5px}
+.notes b{color:var(--text)}
+.phrase{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:13.5px}
+.phrase .d{color:var(--amber);font-variant-numeric:tabular-nums;font-weight:650}
+
+/* ===================== Privacy diagram ===================== */
+.diag{width:100%;overflow-x:auto}
+.diag svg{display:block;margin:0 auto}
+
+/* ===================== Footer ===================== */
+footer.disc{
+  margin-top:26px;border-top:1px solid var(--line);padding-top:14px;
+  color:var(--muted);font-size:12.5px;line-height:1.6;
+}
+footer.disc b{color:var(--text)}
+</style>
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to main content</a>
+
+<!-- ===================== Header ===================== -->
+<header class="topbar">
+  <div class="inner">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <rect x="1.5" y="1.5" width="29" height="29" rx="8" fill="#ffffff" stroke="#0f766e" stroke-width="1.6"/>
+        <path d="M8 17.5h4.2l2-5 3 9 2.2-4H24" fill="none" stroke="#0369a1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="16" cy="16" r="12.5" fill="none" stroke="rgba(13,148,136,.45)" stroke-width="1" stroke-dasharray="3 3"/>
+      </svg>
+      <div>
+        <div class="name">FedCare</div>
+        <div class="sub">Federated early warning · 3 hospitals</div>
+      </div>
+    </div>
+    <div class="keybox">
+      <span class="pill" id="rolePill"><span class="dot" aria-hidden="true"></span><span id="roleText">no key</span></span>
+      <label for="keySelect">API key</label>
+      <select id="keySelect" aria-label="Select API key"><option>loading…</option></select>
+    </div>
+  </div>
+</header>
+
+<!-- ===================== 401 banner ===================== -->
+<div class="banner" id="authBanner" role="status" hidden>
+  This tab requires a higher-privileged key — select a different key in the header.
+</div>
+
+<main id="main" tabindex="-1">
+<div class="wrap">
+  <!-- ===================== Tabs ===================== -->
+  <nav class="tabs" id="tabs" role="tablist" aria-label="Dashboard sections">
+    <button class="tab active" id="tab-overview" data-tab="overview" role="tab" aria-selected="true" aria-controls="panel-overview" tabindex="0">Overview</button>
+    <button class="tab" id="tab-patients" data-tab="patients" role="tab" aria-selected="false" aria-controls="panel-patients" tabindex="-1">Patients</button>
+    <button class="tab" id="tab-comparison" data-tab="comparison" role="tab" aria-selected="false" aria-controls="panel-comparison" tabindex="-1">Comparison <span class="lock">researcher</span></button>
+    <button class="tab" id="tab-privacy" data-tab="privacy" role="tab" aria-selected="false" aria-controls="panel-privacy" tabindex="-1">Privacy &amp; Security <span class="lock">researcher/admin</span></button>
+  </nav>
+
+  <!-- ===================== Overview ===================== -->
+  <section class="tabpanel" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
+    <div id="overviewBody" aria-live="polite"></div>
+  </section>
+
+  <!-- ===================== Patients ===================== -->
+  <section class="tabpanel" id="panel-patients" role="tabpanel" aria-labelledby="tab-patients" tabindex="0" hidden>
+    <div class="panel-head">
+      <div>
+        <h2>Patient risk review</h2>
+        <div class="small muted">Select a hospital, then click (or press Enter on) a patient row to open the risk timeline.</div>
+      </div>
+      <div class="seg" id="hospitalSeg" role="group" aria-label="Hospital">
+        <button data-h="hospital_a" class="active" aria-pressed="true">Hospital A</button>
+        <button data-h="hospital_b" aria-pressed="false">Hospital B</button>
+        <button data-h="hospital_c" aria-pressed="false">Hospital C</button>
+      </div>
+    </div>
+    <div id="patientsBody" aria-live="polite"></div>
+    <div id="detailBody" aria-live="polite"></div>
+  </section>
+
+  <!-- ===================== Comparison ===================== -->
+  <section class="tabpanel" id="panel-comparison" role="tabpanel" aria-labelledby="tab-comparison" tabindex="0" hidden>
+    <div id="comparisonBody" aria-live="polite"></div>
+  </section>
+
+  <!-- ===================== Privacy & Security ===================== -->
+  <section class="tabpanel" id="panel-privacy" role="tabpanel" aria-labelledby="tab-privacy" tabindex="0" hidden>
+    <div id="privacyBody" aria-live="polite"></div>
+  </section>
+
+  <!-- ===================== Footer disclaimer ===================== -->
+  <footer class="disc" id="disclaimer">
+    <b>Disclaimer:</b> <span id="disclaimerText">Loading…</span>
+  </footer>
+</div>
+</main>
+
+<div class="tooltip" id="tooltip" aria-hidden="true" hidden></div>
+
+<script>
+"use strict";
+/* ==========================================================================
+   FedCare dashboard — vanilla JS, inline SVG only, fully offline.
+   Sections: 1) state & helpers  2) API layer  3) SVG chart builders
+             4) tabs  5) patients & explanations  6) privacy  7) bootstrap
+   ========================================================================== */
+
+/* ------------------------------ 1) state & helpers ---------------------- */
+const S = {
+  keys: [], key: localStorage.getItem("fedcare_key") || "",
+  role: "", tab: "overview",
+  hospital: "hospital_a", patient: null, regime: "federated",
+  overview: null, comparison: null, rendered: {},
+  autoPid: null
+};
+/* optional deep links for demos/tests: ?key=fk-researcher-000 &pid=94 */
+(function(){
+  const q = new URLSearchParams(location.search);
+  const k = q.get("key");
+  if (k) { try { localStorage.setItem("fedcare_key", k); } catch (e) {} S.key = k; }
+  const pid = q.get("pid");
+  if (pid && /^\d+$/.test(pid)) S.autoPid = Number(pid);
+  const h = q.get("hospital");
+  if (["hospital_a","hospital_b","hospital_c"].includes(h)) S.hospital = h;
+  S.autoExplain = q.get("explain") === "1";
+})();
+const C = {
+  /* light-clinical chart palette — tuned for white panels (AA contrast) */
+  teal:"#0d9488", cyan:"#0284c7", amber:"#b45309", red:"#dc2626",
+  violet:"#7c3aed", green:"#16a34a", slate:"#64748b",
+  grid:"#e5eaf1", text:"#0f172a", muted:"#55637a", axis:"#64748b",
+  paper:"#ffffff"
+};
+const $  = id => document.getElementById(id);
+const esc = s => String(s == null ? "" : s)
+  .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+
+function fmtBytes(b){
+  if (b == null || isNaN(b)) return "—";
+  b = Number(b);
+  if (b < 1024) return b + " B";
+  const u = ["KB","MB","GB","TB"]; let i = -1;
+  do { b /= 1024; i++; } while (b >= 1024 && i < u.length - 1);
+  return (b < 10 ? b.toFixed(2) : b.toFixed(1)) + " " + u[i];
+}
+const auroc = v => (v == null || isNaN(v)) ? "—" : Number(v).toFixed(3);
+const pct1  = v => (v == null || isNaN(v)) ? "—" : Math.round(Number(v) * 100) + "%";
+const nfmt  = v => (v == null || isNaN(v)) ? "—" : Number(v).toLocaleString();
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const scale = (d0,d1,r0,r1) => v => (d1 === d0) ? r0 : r0 + (v - d0) / (d1 - d0) * (r1 - r0);
+
+function setLoading(id, msg){
+  $(id).innerHTML = '<div class="state" role="status"><span class="spinner" aria-hidden="true"></span>' + esc(msg || "Loading…") + '</div>';
+}
+function setError(id, err, extra){
+  const msg = (err && err.message) ? err.message : String(err);
+  $(id).innerHTML = '<div class="state err" role="alert">⚠ ' + esc(msg) +
+    (extra ? '<span class="hint">' + extra + '</span>' : '') + '</div>';
+}
+function showBanner(){ $("authBanner").hidden = false; }
+function hideBanner(){ $("authBanner").hidden = true; }
+
+/* nice axis ticks for a numeric range */
+function ticks(min, max, count){
+  if (min === max) return [min];
+  const raw = (max - min) / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  const step = (norm >= 5 ? 10 : norm >= 2 ? 5 : norm >= 1 ? 2 : 1) * mag;
+  const out = [];
+  for (let t = Math.ceil(min / step) * step; t <= max + 1e-9; t += step) out.push(Number(t.toFixed(6)));
+  return out;
+}
+
+/* ------------------------------ 2) API layer ---------------------------- */
+async function api(path){
+  let res;
+  try {
+    res = await fetch(path, { headers: { "X-API-Key": S.key || "" } });
+  } catch (e) {
+    throw new Error("Network error — is the FedCare server running?");
+  }
+  if (res.status === 401){ showBanner(); throw new Error("401 — a higher-privileged key is required for this data."); }
+  if (!res.ok) throw new Error("Request failed (HTTP " + res.status + " " + res.statusText + ")");
+  return res.json();
+}
+
+async function loadKeys(){
+  const data = await api("/api/keys");
+  S.keys = (data && data.keys) ? data.keys : [];
+  const sel = $("keySelect");
+  sel.innerHTML = S.keys.map(k =>
+    '<option value="' + esc(k.key) + '">' + esc(k.key) + " · " + esc(k.role) + "</option>").join("");
+  const stored = S.keys.find(k => k.key === S.key);
+  S.key = stored ? stored.key : (S.keys[0] ? S.keys[0].key : "");
+  if (S.key) sel.value = S.key;
+  updateRole();
+}
+function updateRole(){
+  const k = S.keys.find(x => x.key === S.key);
+  S.role = k ? k.role : "";
+  $("roleText").textContent = S.key ? S.key + " · " + S.role : "no key";
+}
+
+/* ------------------------------ 3) SVG chart builders ------------------- */
+
+/* Generic grouped bar chart: cats[], series[{name,color,values[]}] */
+function svgGroupedBars(o){
+  const cats = o.cats || [], series = o.series || [];
+  const w = o.w || 860, h = o.h || 330;
+  const m = { l:58, r:16, t:16, b:56 };
+  const iw = w - m.l - m.r, ih = h - m.t - m.b;
+  const all = series.flatMap(s => s.values).filter(v => v != null && !isNaN(v));
+  if (!cats.length || !all.length)
+    return '<div class="state">No data available for this chart.</div>';
+  const yMax = o.yMax != null ? o.yMax : Math.max.apply(null, all) * 1.12;
+  const yMin = o.yMin != null ? o.yMin : 0;
+  const y = scale(yMin, yMax, m.t + ih, m.t);
+  const yt = ticks(yMin, yMax, 5);
+  const gw = iw / cats.length, bw = Math.min(34, (gw * 0.72) / series.length);
+  let g = "";
+  yt.forEach(t => {
+    g += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) +
+         '" stroke="' + C.grid + '" stroke-width="1"/>' +
+         '<text x="' + (m.l - 9) + '" y="' + (y(t) + 4).toFixed(1) + '" text-anchor="end" fill="' + C.muted +
+         '" font-size="11">' + (o.yFmt ? o.yFmt(t) : auroc(t)) + '</text>';
+  });
+  cats.forEach((c, i) => {
+    const cx = m.l + gw * i + gw / 2;
+    const x0 = cx - (bw * series.length) / 2;
+    series.forEach((s, j) => {
+      const v = s.values[i];
+      if (v == null || isNaN(v)) return;
+      const bh = Math.max(0, m.t + ih - y(v));
+      g += '<rect x="' + (x0 + bw * j + 2).toFixed(1) + '" y="' + y(v).toFixed(1) +
+           '" width="' + (bw - 4).toFixed(1) + '" height="' + bh.toFixed(1) +
+           '" rx="3" fill="' + s.color + '" fill-opacity="0.9"/>';
+      g += '<title>' + esc(s.name) + " · " + esc(c) + ": " + (o.vFmt ? o.vFmt(v) : auroc(v)) + '</title>';
+    });
+    g += '<text x="' + cx.toFixed(1) + '" y="' + (m.t + ih + 20) + '" text-anchor="middle" fill="' + C.axis +
+         '" font-size="11.5">' + esc(c) + '</text>';
+  });
+  g += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + (m.t + ih) + '" y2="' + (m.t + ih) + '" stroke="' + C.axis + '"/>';
+  g += '<text transform="translate(15,' + (m.t + ih / 2) + ') rotate(-90)" text-anchor="middle" fill="' + C.muted +
+       '" font-size="11.5">' + esc(o.yLabel || "AUROC") + '</text>';
+  return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h +
+         '" role="img" aria-label="' + esc((o.yLabel || "Value") + " by " + cats.join(", ")) + '">' + g + '</svg>';
+}
+
+/* Generic line chart: series[{name,color,pts:[[x,y]]}] */
+function svgLineSeries(o){
+  const series = (o.series || []).filter(s => s.pts && s.pts.length);
+  const w = o.w || 860, h = o.h || 320;
+  const m = { l:60, r:20, t:18, b:52 };
+  const iw = w - m.l - m.r, ih = h - m.t - m.b;
+  if (!series.length) return '<div class="state">No data available for this chart.</div>';
+  const xs = series.flatMap(s => s.pts.map(p => p[0]));
+  const ys = series.flatMap(s => s.pts.map(p => p[1])).filter(v => v != null && !isNaN(v));
+  if (!ys.length) return '<div class="state">No numeric values to plot.</div>';
+  const xMin = Math.min.apply(null, xs), xMax = Math.max.apply(null, xs);
+  const yMin = o.yMin != null ? o.yMin : Math.min.apply(null, ys) - 0.03;
+  const yMax = o.yMax != null ? o.yMax : Math.max.apply(null, ys) + 0.03;
+  const x = scale(xMin, xMax === xMin ? xMin + 1 : xMax, m.l, m.l + iw);
+  const y = scale(yMin, yMax, m.t + ih, m.t);
+  let g = "";
+  ticks(yMin, yMax, 5).forEach(t => {
+    g += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) +
+         '" stroke="' + C.grid + '"/>' +
+         '<text x="' + (m.l - 9) + '" y="' + (y(t) + 4).toFixed(1) + '" text-anchor="end" fill="' + C.muted +
+         '" font-size="11">' + (o.yFmt ? o.yFmt(t) : auroc(t)) + '</text>';
+  });
+  const xt = ticks(xMin, xMax, Math.min(8, Math.max(2, xMax - xMin)));
+  xt.forEach(t => {
+    g += '<text x="' + x(t).toFixed(1) + '" y="' + (m.t + ih + 20) + '" text-anchor="middle" fill="' + C.axis +
+         '" font-size="11">' + (o.xFmt ? o.xFmt(t) : t) + '</text>';
+  });
+  series.forEach(s => {
+    const d = s.pts.map((p, i) => (i ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1)).join(" ");
+    g += '<path d="' + d + '" fill="none" stroke="' + s.color + '" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>';
+    s.pts.forEach(p => {
+      g += '<circle cx="' + x(p[0]).toFixed(1) + '" cy="' + y(p[1]).toFixed(1) + '" r="3.6" fill="' + s.color +
+           '" stroke="' + C.paper + '" stroke-width="1.5"><title>' + esc(s.name) + " · " + (o.xFmt ? o.xFmt(p[0]) : p[0]) +
+           ": " + (o.vFmt ? o.vFmt(p[1]) : auroc(p[1])) + '</title></circle>';
+    });
+  });
+  g += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + (m.t + ih) + '" y2="' + (m.t + ih) + '" stroke="' + C.axis + '"/>';
+  g += '<text transform="translate(16,' + (m.t + ih / 2) + ') rotate(-90)" text-anchor="middle" fill="' + C.muted +
+       '" font-size="11.5">' + esc(o.yLabel || "AUROC") + '</text>';
+  g += '<text x="' + (m.l + iw / 2) + '" y="' + (h - 10) + '" text-anchor="middle" fill="' + C.muted +
+       '" font-size="11.5">' + esc(o.xLabel || "") + '</text>';
+  return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h +
+         '" role="img" aria-label="' + esc((o.yLabel || "Value") + " over " + (o.xLabel || "time")) +
+         ": " + series.map(s => s.name).join(", ") + '">' + g + '</svg>';
+}
+
+function legendHTML(items){
+  return '<div class="legend">' + items.map(i =>
+    '<span class="it"><span class="sw' + (i.sq ? " sq" : "") + '" style="background:' + i.color + '"></span>' + esc(i.name) +
+    '</span>').join("") + '</div>';
+}
+
+/* ------------------------------ 4) tabs --------------------------------- */
+function activateTab(b, focus){
+  if (!b) return;
+  S.tab = b.dataset.tab;
+  document.querySelectorAll(".tab").forEach(t => {
+    const on = t === b;
+    t.classList.toggle("active", on);
+    t.setAttribute("aria-selected", on ? "true" : "false");
+    t.tabIndex = on ? 0 : -1;
+  });
+  ["overview","patients","comparison","privacy"].forEach(t => { $("panel-" + t).hidden = (t !== S.tab); });
+  if (history.replaceState) history.replaceState(null, "", "#" + S.tab);
+  if (focus) b.focus();
+  renderTab();
+}
+function initTabs(){
+  const list = $("tabs");
+  list.addEventListener("click", e => {
+    const b = e.target.closest(".tab"); if (!b) return;
+    activateTab(b);
+  });
+  /* roving tabindex + arrow keys (WAI-ARIA tabs pattern) */
+  list.addEventListener("keydown", e => {
+    const tabs = Array.from(list.querySelectorAll(".tab"));
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    let next = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = tabs[(i + 1) % tabs.length];
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = tabs[(i - 1 + tabs.length) % tabs.length];
+    else if (e.key === "Home") next = tabs[0];
+    else if (e.key === "End") next = tabs[tabs.length - 1];
+    else return;
+    e.preventDefault();
+    activateTab(next, true);
+  });
+}
+function renderTab(){
+  if (S.tab === "overview")    renderOverview();
+  if (S.tab === "patients")    renderPatients();
+  if (S.tab === "comparison")  renderComparison();
+  if (S.tab === "privacy")     renderPrivacy();
+}
+
+/* --------------------------- Overview tab ------------------------------- */
+async function renderOverview(){
+  const root = $("overviewBody");
+  if (S.overview){ paintOverview(S.overview); return; }
+  setLoading("overviewBody", "Loading overview…");
+  try {
+    const d = await api("/api/overview");
+    S.overview = d;
+    paintOverview(d);
+  } catch (e) {
+    setError("overviewBody", e, "Check your API key in the header, then reload the tab.");
+  }
+}
+function paintOverview(d){
+  const p = (d.pooled || {});
+  const fl = d.fl || {}, pv = d.privacy || {}, cc = d.comm_cost || {};
+  const hs = d.hospitals || [];
+  const perRound = (fl.per_round || []).map(r => [r.round, r.bytes]);
+
+  const cards = [
+    { k:"Pooled AUROC · local", v:auroc(p.local && p.local.auroc), cls:"muted", s:"n = " + nfmt(p.local && p.local.n) },
+    { k:"Pooled AUROC · federated", v:auroc(p.federated && p.federated.auroc), cls:"teal", s:"AUPRC " + auroc(p.federated && p.federated.auprc) },
+    { k:"Pooled AUROC · centralized", v:auroc(p.centralized && p.centralized.auroc), cls:"cyan", s:"AUPRC " + auroc(p.centralized && p.centralized.auprc) },
+    { k:"Total bytes exchanged", v:fmtBytes(fl.total_bytes != null ? fl.total_bytes : cc.bytes_total_bidirectional), cls:"amber",
+      s:fl.rounds + " rounds · " + cc.clients + " clients" },
+    { k:"Raw patient records moved", v:nfmt(cc.raw_patient_records_transferred), cls:"green", s:cc.raw_patient_records_transferred === 0 ? "weights only — nothing else leaves" : "unexpected transfer" },
+    { k:"HMAC updates verified", v:nfmt(pv.hmac_updates_verified), cls:"teal", s:"rejected: " + nfmt(pv.hmac_updates_rejected) }
+  ];
+
+  const hospCards = hs.map(h =>
+    '<div class="card"><div class="k">' + esc(h.label) + '</div>' +
+    '<div class="v" style="font-size:20px">' + nfmt(h.n_windows) + ' <span class="s">windows</span></div>' +
+    '<div class="s">positive rate ' + pct1(h.positive_rate) + ' · local ' + auroc(h.local_auroc) +
+    ' → fed <b style="color:#0f766e">' + auroc(h.fed_auroc) + '</b> · central ' + auroc(h.central_auroc) + '</div></div>'
+  ).join("");
+
+  const aurocSeries = (fl.auroc_series || []).map(pt => [pt[0], pt[1]]);
+  const lineHTML = svgLineSeries({
+    series: [{ name:"Federated AUROC", color:C.teal, pts:aurocSeries }],
+    w:600, h:330,
+    yMin:0.5, yMax:1, xLabel:"Federated round", yLabel:"AUROC",
+    xFmt:v => "R" + v, vFmt:auroc
+  });
+
+  const barHTML = svgGroupedBars({
+    cats: hs.map(h => h.label.replace("Hospital ", "Hosp. ")),
+    w:600, h:330,
+    series: [
+      { name:"Local",     color:C.slate,  values:hs.map(h => h.local_auroc) },
+      { name:"Federated", color:C.teal,   values:hs.map(h => h.fed_auroc) },
+      { name:"Centralized", color:C.cyan, values:hs.map(h => h.central_auroc) }
+    ],
+    yMin:0.5, yMax:1, yLabel:"AUROC", yFmt:auroc, vFmt:auroc
+  });
+
+  $("overviewBody").innerHTML =
+    '<div class="grid cards">' + cards.map(c =>
+      '<div class="card"><div class="k">' + esc(c.k) + '</div><div class="v ' + c.cls + '">' + c.v +
+      '</div><div class="s">' + esc(c.s) + '</div></div>').join("") + '</div>' +
+
+    '<div class="cols2" style="margin-top:14px">' +
+      '<div class="panel" style="margin-top:0">' +
+        '<div class="panel-head"><h2>Federated training — AUROC per round</h2>' +
+        '<span class="pill">' + fl.rounds + ' rounds · σ = ' + (fl.dp_sigma != null ? fl.dp_sigma : 0) + '</span></div>' +
+        '<div class="chart">' + lineHTML + '</div>' +
+        legendHTML([{ name:"Federated AUROC", color:C.teal }]) +
+      '</div>' +
+      '<div class="panel" style="margin-top:0">' +
+        '<div class="panel-head"><h2>AUROC by hospital &amp; regime</h2></div>' +
+        '<div class="chart">' + barHTML + '</div>' +
+        legendHTML([{ name:"Local", color:C.slate }, { name:"Federated", color:C.teal }, { name:"Centralized", color:C.cyan }]) +
+      '</div>' +
+    '</div>' +
+
+    '<div class="panel"><div class="panel-head"><h2>Hospital strip</h2>' +
+      '<span class="small muted">' + nfmt(hs.reduce((a, h) => a + (h.n_windows || 0), 0)) + ' windows total</span></div>' +
+      '<div class="grid cards">' + hospCards + '</div></div>' +
+
+    '<div class="panel"><div class="panel-head"><h2>Communication cost</h2></div>' +
+      '<table><tbody>' +
+      '<tr><td>Federated rounds</td><td class="num">' + nfmt(cc.rounds) + '</td>' +
+      '<td>Clients per round</td><td class="num">' + nfmt(cc.clients) + '</td></tr>' +
+      '<tr><td>Model size (bytes/param set)</td><td class="num">' + fmtBytes(cc.model_param_bytes) + '</td>' +
+      '<td>Upload per round</td><td class="num">' + fmtBytes(cc.bytes_per_round_upload) + '</td></tr>' +
+      '<tr><td>Total bidirectional</td><td class="num">' + fmtBytes(cc.bytes_total_bidirectional) + '</td>' +
+      '<td>Raw records transferred</td><td class="num"><span class="badge ok">' + nfmt(cc.raw_patient_records_transferred) + '</span></td></tr>' +
+      '</tbody></table></div>';
+
+  if (d.disclaimer) $("disclaimerText").textContent = d.disclaimer;
+}
+
+/* --------------------------- Patients tab ------------------------------- */
+async function renderPatients(){
+  setLoading("patientsBody", "Loading patient list…");
+  try {
+    const d = await api("/api/patients?hospital=" + encodeURIComponent(S.hospital));
+    paintPatients(d);
+  } catch (e) {
+    setError("patientsBody", e, "Clinician key or above is required.");
+    $("detailBody").innerHTML = "";
+  }
+}
+function paintPatients(d){
+  const rows = d.patients || [];
+  if (!rows.length){
+    $("patientsBody").innerHTML = '<div class="panel"><div class="state">No patients returned for ' + esc(d.label || S.hospital) + '.</div></div>';
+    $("detailBody").innerHTML = "";
+    return;
+  }
+  const body = rows.map(p => {
+    const risk = p.last_risk, thr = p.threshold;
+    const cls = risk == null ? "mute" : risk >= thr ? (risk >= thr + 0.2 ? "bad" : "warn") : "ok";
+    return '<tr class="clickable' + (S.patient && S.patient.pid === p.patient_id ? " selected" : "") +
+      '" data-pid="' + p.patient_id + '">' +
+      '<td class="num mono">' + p.patient_id + '</td>' +
+      '<td class="num">' + (p.age != null ? Number(p.age).toFixed(1) : "—") + '</td>' +
+      '<td>' + (p.positive && p.event_type ? esc(p.event_type) : "—") + '</td>' +
+      '<td class="num">' + (p.first_alert_time != null ? p.first_alert_time + " h" : "—") + '</td>' +
+      '<td class="num">' + (p.first_mews_time != null ? p.first_mews_time + " h" : "—") + '</td>' +
+      '<td class="num"><span class="badge ' + cls + '">' + (risk == null ? "—" : Number(risk).toFixed(2)) +
+        ' <span class="tiny">/ ' + Number(thr).toFixed(2) + '</span></span></td>' +
+      '<td>' + (p.positive ? '<span class="badge bad">event</span>' : '<span class="badge ok">stable</span>') + '</td>' +
+      '</tr>';
+  }).join("");
+
+  $("patientsBody").innerHTML =
+    '<div class="panel" style="margin-top:0">' +
+      '<div class="panel-head"><h2>' + esc(d.label || S.hospital) + ' — ' + rows.length + ' patients</h2>' +
+      '<span class="pill">threshold ' + Number(d.threshold).toFixed(2) + '</span></div>' +
+      '<table aria-label="Patients at ' + esc(d.label || S.hospital) + '"><thead><tr>' +
+      '<th class="num" scope="col">ID</th><th class="num" scope="col">Age</th><th scope="col">Event</th>' +
+      '<th class="num" scope="col">First alert</th><th class="num" scope="col">First MEWS</th>' +
+      '<th class="num" scope="col">Last risk</th><th scope="col">Outcome</th></tr></thead>' +
+      '<tbody>' + body + '</tbody></table></div>';
+
+  $("patientsBody").querySelectorAll("tr.clickable").forEach(tr => {
+    const pid = Number(tr.dataset.pid);
+    tr.tabIndex = 0;
+    tr.setAttribute("aria-label", "Open risk timeline for patient " + pid);
+    tr.addEventListener("click", () => selectPatient(pid));
+    tr.addEventListener("keydown", ev => {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); selectPatient(pid); }
+    });
+  });
+  if (S.autoPid != null) {                 /* ?pid=94 deep link */
+    const want = S.autoPid; S.autoPid = null;
+    if (rows.some(r => r.patient_id === want)) { selectPatient(want); return; }
+  }
+  if (S.patient) loadPatientDetail();
+}
+
+function initHospitalSeg(){
+  $("hospitalSeg").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    S.hospital = b.dataset.h;
+    S.patient = null;
+    document.querySelectorAll("#hospitalSeg button").forEach(x => {
+      const on = x === b;
+      x.classList.toggle("active", on);
+      x.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    $("detailBody").innerHTML = "";
+    renderPatients();
+  });
+}
+
+/* ------------------------ Patient detail & timeline --------------------- */
+async function selectPatient(pid){
+  S.patient = { pid: pid };
+  S.regime = "federated";
+  document.querySelectorAll("#patientsBody tr.clickable").forEach(tr =>
+    tr.classList.toggle("selected", Number(tr.dataset.pid) === pid));
+  await loadPatientDetail();
+}
+
+async function loadPatientDetail(){
+  const root = $("detailBody");
+  if (!S.patient) return;
+  setLoading("detailBody", "Loading patient " + S.patient.pid + "…");
+  try {
+    const d = await api("/api/patient/" + S.hospital + "/" + S.patient.pid + "?regime=" + S.regime);
+    S.patient.data = d;
+    paintPatientDetail(d);
+  } catch (e) {
+    setError("detailBody", e);
+  }
+}
+
+/* Risk timeline: line + area, threshold, normalized MEWS, event markers */
+function riskTimelineSVG(d){
+  const win = d.windows || [];
+  if (!win.length) return '<div class="state">No window data for this patient.</div>';
+  const w = 1160, h = 360, m = { l:56, r:24, t:26, b:52 };
+  const iw = w - m.l - m.r, ih = h - m.t - m.b;
+  const xMin = Math.min.apply(null, win.map(a => a.t_end));
+  const xMax = Math.max.apply(null, win.map(a => a.t_end));
+  const x = scale(xMin, xMax === xMin ? xMin + 1 : xMax, m.l, m.l + iw);
+  const y = scale(0, 1, m.t + ih, m.t);
+  const thr = d.threshold != null ? d.threshold : 0.4;
+  let g = "";
+
+  /* gridlines + y axis */
+  ticks(0, 1, 5).forEach(t => {
+    g += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + y(t).toFixed(1) + '" y2="' + y(t).toFixed(1) +
+         '" stroke="' + C.grid + '"/>' +
+         '<text x="' + (m.l - 9) + '" y="' + (y(t) + 4).toFixed(1) + '" text-anchor="end" fill="' + C.muted +
+         '" font-size="11">' + t.toFixed(2) + '</text>';
+  });
+  ticks(xMin, xMax, 8).forEach(t => {
+    g += '<text x="' + x(t).toFixed(1) + '" y="' + (m.t + ih + 20) + '" text-anchor="middle" fill="' + C.axis +
+         '" font-size="11">' + t + 'h</text>';
+  });
+
+  /* area under risk curve */
+  let area = "M" + x(win[0].t_end).toFixed(1) + " " + y(0);
+  win.forEach(a => { area += " L" + x(a.t_end).toFixed(1) + " " + y(a.risk).toFixed(1); });
+  area += " L" + x(win[win.length - 1].t_end).toFixed(1) + " " + y(0) + " Z";
+  g += '<defs><linearGradient id="riskGrad" x1="0" y1="0" x2="0" y2="1">' +
+       '<stop offset="0%" stop-color="' + C.teal + '" stop-opacity="0.32"/>' +
+       '<stop offset="100%" stop-color="' + C.teal + '" stop-opacity="0.02"/></linearGradient></defs>';
+  g += '<path d="' + area + '" fill="url(#riskGrad)"/>';
+
+  /* normalized MEWS line (mews / 6) — faint */
+  const mewsPts = win.filter(a => a.mews != null)
+    .map(a => x(a.t_end).toFixed(1) + " " + y(clamp(a.mews / 6, 0, 1)).toFixed(1));
+  if (mewsPts.length > 1)
+    g += '<polyline points="' + mewsPts.join(" ") + '" fill="none" stroke="' + C.slate +
+         '" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.85"/>';
+
+  /* threshold line */
+  g += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + y(thr).toFixed(1) + '" y2="' + y(thr).toFixed(1) +
+       '" stroke="' + C.amber + '" stroke-width="1.6" stroke-dasharray="7 5"/>' +
+       '<text x="' + (w - m.r - 4) + '" y="' + (y(thr) - 6).toFixed(1) + '" text-anchor="end" fill="' + C.amber +
+       '" font-size="11">threshold ' + Number(thr).toFixed(2) + '</text>';
+
+  /* vertical event markers */
+  const marks = [];
+  if (d.event_time != null)  marks.push({ t:d.event_time, c:C.red,   label:"event: " + (d.event_type || "deterioration") });
+  if (d.first_mews_time != null) marks.push({ t:d.first_mews_time, c:C.amber, label:"first MEWS" });
+  if (d.first_alert_time != null) marks.push({ t:d.first_alert_time, c:C.teal, label:"first model alert" });
+  marks.forEach(mk => {
+    const px = x(mk.t);
+    if (px < m.l - 2 || px > w - m.r + 2) return;
+    g += '<line x1="' + px.toFixed(1) + '" x2="' + px.toFixed(1) + '" y1="' + m.t + '" y2="' + (m.t + ih) +
+         '" stroke="' + mk.c + '" stroke-width="1.4" stroke-dasharray="6 4" opacity="0.9"/>';
+    g += '<text transform="translate(' + (px - 5).toFixed(1) + ',' + (m.t + 10) + ') rotate(-90)" text-anchor="end" fill="' +
+         mk.c + '" font-size="10.5">' + esc(mk.label) + '</text>';
+  });
+
+  /* risk line */
+  const line = win.map((a, i) => (i ? "L" : "M") + x(a.t_end).toFixed(1) + " " + y(a.risk).toFixed(1)).join(" ");
+  g += '<path d="' + line + '" fill="none" stroke="' + C.teal + '" stroke-width="2.6" stroke-linejoin="round"/>';
+
+  /* points: red when window y === 1 (true event), teal otherwise + invisible hit areas */
+  win.forEach((a, i) => {
+    const col = a.y === 1 ? C.red : C.teal;
+    g += '<circle cx="' + x(a.t_end).toFixed(1) + '" cy="' + y(a.risk).toFixed(1) + '" r="4.2" fill="' + col +
+         '" stroke="' + C.paper + '" stroke-width="1.4"/>';
+    g += '<circle class="hit" data-i="' + i + '" cx="' + x(a.t_end).toFixed(1) + '" cy="' + y(a.risk).toFixed(1) +
+         '" r="12" fill="transparent" role="button" tabindex="0" aria-label="Explain window ending ' + a.t_end +
+         ' hours: risk ' + Number(a.risk).toFixed(2) + ', uncertainty ' + Number(a.uncertainty || 0).toFixed(2) +
+         ', MEWS ' + a.mews + (a.y === 1 ? ", true event window" : "") +
+         '" style="cursor:pointer"><title>t_end ' + a.t_end + ' h — risk ' + Number(a.risk).toFixed(2) +
+         (a.y === 1 ? " (event window)" : "") + '</title></circle>';
+  });
+
+  g += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + (m.t + ih) + '" y2="' + (m.t + ih) + '" stroke="' + C.axis + '"/>';
+  g += '<text transform="translate(16,' + (m.t + ih / 2) + ') rotate(-90)" text-anchor="middle" fill="' + C.muted +
+       '" font-size="11.5">risk (0–1)</text>';
+  g += '<text x="' + (m.l + iw / 2) + '" y="' + (h - 12) + '" text-anchor="middle" fill="' + C.muted +
+       '" font-size="11.5">hours since admission (t_end)</text>';
+  return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h +
+         '" role="img" aria-label="Risk timeline for patient ' + d.patient_id +
+         ', from hour ' + xMin + ' to ' + xMax + ', with threshold, MEWS and event markers">' + g + '</svg>';
+}
+
+function paintPatientDetail(d){
+  const win = d.windows || [];
+  const meta =
+    '<div class="detail-meta">' +
+      '<span class="chip">Patient <b>#' + d.patient_id + '</b></span>' +
+      '<span class="chip">Age <b>' + (d.age != null ? Number(d.age).toFixed(1) : "—") + '</b></span>' +
+      '<span class="chip">' + (d.female ? "Female" : "Male") + '</span>' +
+      '<span class="chip">Event <b>' + (d.positive === false ? "none" : esc(d.event_type || "—")) + '</b> @ ' +
+        (d.event_time != null ? d.event_time + "h" : "—") + '</span>' +
+      '<span class="chip">First MEWS <b>' + (d.first_mews_time != null ? d.first_mews_time + "h" : "—") + '</b></span>' +
+      '<span class="chip">First alert <b>' + (d.first_alert_time != null ? d.first_alert_time + "h" : "—") + '</b></span>' +
+      '<span class="chip">Stay <b>' + (d.stay_len != null ? d.stay_len + "h" : "—") + '</b></span>' +
+      '<span class="chip">Threshold <b>' + Number(d.threshold).toFixed(2) + '</b></span>' +
+    '</div>';
+
+  const regimeSeg =
+    '<div class="seg" id="regimeSeg" role="group" aria-label="Model regime">' +
+      ["federated","centralized","local"].map(r =>
+        '<button data-r="' + r + '" class="' + (S.regime === r ? "active" : "") + '" aria-pressed="' +
+        (S.regime === r) + '">' + r + '</button>').join("") +
+    '</div>';
+
+  const notes = (d.notes && d.notes.length)
+    ? '<div class="panel"><div class="panel-head"><h2>Clinical notes</h2></div><ul class="notes" style="margin:0;padding-left:18px">' +
+      d.notes.map(n => '<li><b>Hour ' + n.hour + ':</b> ' +
+        (n.phrases || []).map(esc).join(" · ") + '</li>').join("") + '</ul></div>'
+    : "";
+
+  $("detailBody").innerHTML =
+    '<div class="panel"><div class="panel-head">' +
+      '<div><h2>Patient #' + d.patient_id + ' — ' + esc(d.label || "") + ' · risk timeline</h2>' +
+      '<div class="small muted">Hover a point for values; click a point to explain that window.</div></div>' +
+      regimeSeg + '</div>' +
+      meta +
+      '<div class="chart" id="timelineChart">' + riskTimelineSVG(d) + '</div>' +
+      legendHTML([
+        { name:"Model risk", color:C.teal },
+        { name:"MEWS / 6 (normalized)", color:C.slate },
+        { name:"Threshold", color:C.amber },
+        { name:"True event window", color:C.red, sq:true },
+        { name:"Event / MEWS / alert markers", color:C.violet, sq:true }
+      ]) +
+    '</div>' +
+    notes +
+    '<div id="explainBody"></div>';
+
+  /* regime switcher */
+  $("regimeSeg").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    S.regime = b.dataset.r;
+    $("regimeSeg").querySelectorAll("button").forEach(x => {
+      const on = x === b;
+      x.classList.toggle("active", on);
+      x.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    loadPatientDetail();
+  });
+
+  /* timeline interactions (pointer + keyboard) */
+  const tip = $("tooltip");
+  $("timelineChart").querySelectorAll("circle.hit").forEach(c => {
+    const i = Number(c.dataset.i);
+    const a = win[i];
+    function showTip(e){
+      tip.innerHTML = '<div class="t">t_end ' + a.t_end + ' h</div>' +
+        'risk <b>' + Number(a.risk).toFixed(3) + '</b> · unc ' + Number(a.uncertainty || 0).toFixed(3) +
+        ' · mews <b>' + a.mews + '</b>' + (a.y === 1 ? ' · <span style="color:#b91c1c;font-weight:650">event window</span>' : "");
+      tip.hidden = false;
+      if (e && e.clientX != null) moveTip(e);
+      else {
+        const r = c.getBoundingClientRect();
+        tip.style.left = Math.min(window.innerWidth - 240, r.left + 16) + "px";
+        tip.style.top = Math.max(8, r.top - 46) + "px";
+      }
+    }
+    c.addEventListener("mouseenter", showTip);
+    c.addEventListener("mousemove", moveTip);
+    c.addEventListener("mouseleave", () => { tip.hidden = true; });
+    c.addEventListener("focus", () => showTip(null));
+    c.addEventListener("blur", () => { tip.hidden = true; });
+    c.addEventListener("click", () => { tip.hidden = true; loadExplain(i, a); });
+    c.addEventListener("keydown", ev => {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); tip.hidden = true; loadExplain(i, a); }
+    });
+  });
+  function moveTip(e){
+    tip.style.left = Math.min(window.innerWidth - 240, e.clientX + 16) + "px";
+    tip.style.top = (e.clientY - 12) + "px";
+  }
+
+  if (S.autoExplain && win.length) {       /* ?explain=1 deep link */
+    S.autoExplain = false;
+    loadExplain(win.length - 1, win[win.length - 1]);
+  }
+}
+
+/* ------------------------ Explanation rendering ------------------------- */
+async function loadExplain(index, winObj){
+  const root = $("explainBody");
+  if (!root) return;
+  setLoading("explainBody", "Explaining window t_end = " + winObj.t_end + " h…");
+  let d;
+  try {
+    d = await api("/api/explain/" + S.hospital + "/" + S.patient.pid +
+                  "?window=" + index + "&regime=" + S.regime);
+    /* some backends key the window by t_end — retry once if it does not match */
+    if (d.t_end != null && winObj.t_end != null && d.t_end !== winObj.t_end) {
+      try {
+        const alt = await api("/api/explain/" + S.hospital + "/" + S.patient.pid +
+                              "?window=" + winObj.t_end + "&regime=" + S.regime);
+        if (alt.t_end === winObj.t_end) d = alt;
+      } catch (ignore) {}
+    }
+    paintExplain(d, winObj);
+  } catch (e) {
+    setError("explainBody", e, "The explanation service may not cover this window.");
+  }
+}
+
+function paintExplain(d, winObj){
+  const feats = d.features || [];
+  const all = d.all_features && d.all_features.length ? d.all_features : feats;
+  const heat = d.heat || {};
+  const txt = d.text || [];
+  const alert = d.alert;
+
+  /* --- horizontal bar chart of feature deltas --- */
+  function featureBars(list){
+    if (!list.length) return '<div class="state">No feature attributions returned.</div>';
+    const w = 1180, rowH = 32, m = { l:190, r:140, t:26, b:34 };
+    const h = m.t + m.b + rowH * list.length;
+    const iw = w - m.l - m.r;
+    const maxAbs = Math.max.apply(null, list.map(f => Math.abs(f.delta || 0))) || 1;
+    const zero = m.l + iw * 0.06;
+    const sx = scale(-maxAbs, maxAbs, m.l, m.l + iw);
+    let g = "";
+    ticks(-maxAbs, maxAbs, 4).forEach(t => {
+      g += '<line x1="' + sx(t).toFixed(1) + '" x2="' + sx(t).toFixed(1) + '" y1="' + m.t + '" y2="' + (h - m.b) +
+           '" stroke="' + C.grid + '"/>' +
+           '<text x="' + sx(t).toFixed(1) + '" y="' + (h - m.b + 16) + '" text-anchor="middle" fill="' + C.muted +
+           '" font-size="10.5">' + t.toFixed(2) + '</text>';
+    });
+    g += '<line x1="' + zero + '" x2="' + zero + '" y1="' + m.t + '" y2="' + (h - m.b) + '" stroke="' + C.axis + '"/>';
+    const top = Math.max.apply(null, list.map(f => Math.abs(f.delta || 0)));
+    list.forEach((f, i) => {
+      const yy = m.t + i * rowH + 5;
+      const dv = f.delta || 0;
+      const col = Math.abs(dv) === top ? C.red : (dv >= 0 ? C.teal : C.amber);
+      const x0 = Math.min(zero, sx(dv)), bw = Math.abs(sx(dv) - zero);
+      g += '<text x="' + (m.l - 10) + '" y="' + (yy + 12) + '" text-anchor="end" fill="' + C.text +
+           '" font-size="12">' + esc(f.label || f.name) + '</text>';
+      g += '<rect x="' + x0.toFixed(1) + '" y="' + yy + '" width="' + Math.max(1.5, bw).toFixed(1) +
+           '" height="17" rx="3" fill="' + col + '" fill-opacity="0.88"/>';
+      g += '<text x="' + (m.l + iw + 8) + '" y="' + (yy + 12) + '" fill="' + C.muted + '" font-size="11">' +
+           (dv >= 0 ? "+" : "") + dv.toFixed(3) + (f.trend ? " · " + esc(f.trend) : "") + '</text>';
+    });
+    g += '<text x="' + (m.l + iw / 2) + '" y="' + (h - 6) + '" text-anchor="middle" fill="' + C.muted +
+         '" font-size="11">contribution to risk (occlusion + MC-dropout)</text>';
+    return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h +
+           '" role="img" aria-label="Feature contribution to risk, most influential first">' + g + '</svg>';
+  }
+
+  /* --- temporal chunk delta bar chart --- */
+  function temporalBars(t){
+    if (!t || !t.labels || !t.labels.length) return '<div class="state">No temporal breakdown.</div>';
+    const w = 560, h = 260, m = { l:52, r:16, t:18, b:56 };
+    const iw = w - m.l - m.r, ih = h - m.t - m.b;
+    const vals = t.deltas || [];
+    const maxV = Math.max.apply(null, vals.map(Math.abs).concat([0.01]));
+    const y = scale(0, maxV * 1.15, m.t + ih, m.t);
+    const bw = Math.min(64, (iw / vals.length) * 0.6);
+    let g = "";
+    ticks(0, maxV * 1.15, 4).forEach(v => {
+      g += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) +
+           '" stroke="' + C.grid + '"/>' +
+           '<text x="' + (m.l - 8) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end" fill="' + C.muted +
+           '" font-size="10.5">' + v.toFixed(2) + '</text>';
+    });
+    const top = Math.max.apply(null, vals.map(Math.abs));
+    vals.forEach((v, i) => {
+      const cx = m.l + (iw / vals.length) * (i + 0.5);
+      const col = Math.abs(v) === top ? C.red : (v >= 0 ? C.teal : C.amber);
+      g += '<rect x="' + (cx - bw / 2).toFixed(1) + '" y="' + y(Math.max(0, v)).toFixed(1) + '" width="' + bw.toFixed(1) +
+           '" height="' + Math.max(1, Math.abs(y(v) - y(0))).toFixed(1) + '" rx="3" fill="' + col + '" fill-opacity="0.9"/>' +
+           '<text x="' + cx.toFixed(1) + '" y="' + (y(Math.max(0, v)) - 6).toFixed(1) + '" text-anchor="middle" fill="' +
+           C.text + '" font-size="10.5">' + v.toFixed(3) + '</text>';
+      g += '<text x="' + cx.toFixed(1) + '" y="' + (m.t + ih + 18) + '" text-anchor="middle" fill="' + C.axis +
+           '" font-size="10">' + esc(t.labels[i]) + '</text>';
+    });
+    g += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + (m.t + ih) + '" y2="' + (m.t + ih) + '" stroke="' + C.axis + '"/>';
+    g += '<text x="' + (m.l + iw / 2) + '" y="' + (h - 12) + '" text-anchor="middle" fill="' + C.muted +
+         '" font-size="11">risk contribution by time chunk</text>';
+    return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h +
+           '" role="img" aria-label="Risk contribution by time chunk">' + g + '</svg>';
+  }
+
+  /* --- hourly heatmap grid --- */
+  function heatGrid(hh){
+    const rowsN = (hh.values || []).length, colsN = (hh.hours || []).length;
+    if (!rowsN || !colsN) return '<div class="state">No heatmap data.</div>';
+    const cw = 40, ch = 30, m = { l:130, r:24, t:34, b:52 };
+    const w = m.l + m.r + cw * colsN, h = m.t + m.b + ch * rowsN;
+    const flat = (hh.values || []).flat().filter(v => typeof v === "number");
+    const maxA = Math.max.apply(null, flat.map(Math.abs).concat([0.001]));
+    const every = Math.max(1, Math.ceil(colsN / 8));
+    let g = "";
+    (hh.features || []).forEach((f, r) => {
+      g += '<text x="' + (m.l - 10) + '" y="' + (m.t + r * ch + ch / 2 + 4) + '" text-anchor="end" fill="' + C.text +
+           '" font-size="11.5">' + esc(f) + '</text>';
+      (hh.values[r] || []).forEach((v, c) => {
+        const t = clamp(Math.abs(v) / maxA, 0, 1);
+        const col = v < 0 ? "180,83,9" : "13,148,136";
+        g += '<rect x="' + (m.l + c * cw) + '" y="' + (m.t + r * ch) + '" width="' + (cw - 2) + '" height="' + (ch - 2) +
+             '" rx="2" fill="rgba(' + col + ',' + (0.08 + 0.9 * t).toFixed(3) + ')">' +
+             '<title>' + esc((hh.names && hh.names[r]) || f) + " · " + esc(hh.hours[c]) + ": " + Number(v).toFixed(3) +
+             '</title></rect>';
+      });
+    });
+    (hh.hours || []).forEach((lab, c) => {
+      if (c % every !== 0 && c !== colsN - 1) return;
+      g += '<text x="' + (m.l + c * cw + cw / 2 - 1) + '" y="' + (m.t + rowsN * ch + 16) + '" text-anchor="middle" fill="' +
+           C.axis + '" font-size="10">' + esc(lab) + '</text>';
+    });
+    g += '<text x="' + (m.l + (cw * colsN) / 2) + '" y="' + (h - 14) + '" text-anchor="middle" fill="' + C.muted +
+         '" font-size="11">hour before current window</text>';
+    /* legend */
+    const lx = m.l, ly = 14, lw = 130;
+    for (let i = 0; i < lw; i += 6) {
+      const t = i / lw;
+      g += '<rect x="' + (lx + i) + '" y="' + ly + '" width="6" height="10" fill="rgba(13,148,136,' + (0.08 + 0.9 * t).toFixed(3) + ')"/>';
+    }
+    g += '<text x="' + (lx - 8) + '" y="' + (ly + 9) + '" text-anchor="end" fill="' + C.muted + '" font-size="10">0</text>';
+    g += '<text x="' + (lx + lw + 8) + '" y="' + (ly + 9) + '" fill="' + C.muted + '" font-size="10">' + maxA.toFixed(2) + '</text>';
+    g += '<text x="' + (lx + lw + 60) + '" y="' + (ly + 9) + '" fill="' + C.muted + '" font-size="10">amber = negative</text>';
+    return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h +
+           '" role="img" aria-label="Hourly feature intensity heatmap for the hour before the current window">' + g + '</svg>';
+  }
+
+  const rationale =
+    '<div class="callout"><b>Why:</b> ' + esc(d.rationale || "No rationale returned.") + '</div>';
+
+  const phrases = txt.length
+    ? '<div class="panel" style="margin-top:14px"><div class="panel-head"><h2>Correlated note phrases</h2></div>' +
+      txt.map(p => '<div class="phrase"><span>' + esc(p.phrase) + '</span><span class="d">+' +
+        Number(p.delta).toFixed(3) + '</span></div>').join("") + '</div>'
+    : "";
+
+  $("explainBody").innerHTML =
+    '<div class="panel"><div class="panel-head">' +
+      '<div><h2>Window explanation — t_end ' + (d.t_end != null ? d.t_end : winObj.t_end) + ' h · ' +
+        esc(d.regime || S.regime) + '</h2>' +
+      '<div class="small muted">method: ' + esc(d.method || "—") + '</div></div>' +
+      '<div class="detail-meta" style="margin:0">' +
+        '<span class="chip">risk <b style="color:' + (alert ? "#b91c1c" : "#0f766e") + '">' +
+          Number(d.risk).toFixed(2) + '</b></span>' +
+        '<span class="chip">uncertainty <b>' + Number(d.uncertainty || 0).toFixed(2) + '</b></span>' +
+        '<span class="chip">threshold <b>' + Number(d.threshold).toFixed(2) + '</b></span>' +
+        '<span class="chip">' + (alert ? '<span class="badge bad">ALERT</span>' : '<span class="badge ok">below threshold</span>') + '</span>' +
+      '</div></div>' +
+      rationale +
+      '<div style="margin-top:14px"><h3 style="margin-bottom:8px">Feature deltas (top ' + feats.length + ')</h3>' +
+        '<div class="chart">' + featureBars(feats) + '</div>' +
+        '<div style="margin-top:8px"><button class="ghostbtn" id="toggleAllFeat" aria-expanded="false" aria-controls="allFeatWrap">show all ' + all.length + ' features</button></div>' +
+        '<div class="chart" id="allFeatWrap" hidden style="margin-top:8px">' + featureBars(all) + '</div>' +
+      '</div>' +
+      '<div class="cols2" style="margin-top:16px">' +
+        '<div><h3 style="margin-bottom:8px">Temporal contribution</h3>' +
+          '<div class="chart">' + temporalBars(d.temporal) + '</div>' +
+        '</div>' +
+        '<div><h3 style="margin-bottom:8px">Hourly feature intensity heatmap</h3>' +
+          '<div class="chart">' + heatGrid(heat) + '</div></div>' +
+      '</div>' +
+    '</div>' + phrases +
+    (d.disclaimer ? '<div class="small muted" style="margin-top:10px">' + esc(d.disclaimer) + '</div>' : "");
+
+  const btn = $("toggleAllFeat");
+  if (btn) btn.addEventListener("click", () => {
+    const wrap = $("allFeatWrap");
+    wrap.hidden = !wrap.hidden;
+    btn.setAttribute("aria-expanded", wrap.hidden ? "false" : "true");
+    btn.textContent = wrap.hidden ? "show all " + all.length + " features" : "hide extended features";
+  });
+}
+
+/* --------------------------- Comparison tab ----------------------------- */
+async function renderComparison(){
+  if (S.comparison){ paintComparison(S.comparison); return; }
+  setLoading("comparisonBody", "Loading comparison…");
+  try {
+    const d = await api("/api/comparison");
+    S.comparison = d;
+    paintComparison(d);
+  } catch (e) {
+    setError("comparisonBody", e, "The Comparison tab requires a researcher key (or above).");
+  }
+}
+function paintComparison(d){
+  const bh = d.by_hospital || [];
+  const barHTML = svgGroupedBars({
+    cats: bh.map(b => (b.label || b.hospital).replace("Hospital ", "Hosp. ")),
+    w:1180, h:360,
+    series: [
+      { name:"Local",       color:C.slate, values:bh.map(b => b.local && b.local.auroc) },
+      { name:"Federated",   color:C.teal,  values:bh.map(b => b.federated && b.federated.auroc) },
+      { name:"Centralized", color:C.cyan,  values:bh.map(b => b.centralized && b.centralized.auroc) }
+    ],
+    yMin:0.5, yMax:1, yLabel:"AUROC", yFmt:auroc, vFmt:auroc
+  });
+
+  /* cross-hospital generalisation matrix */
+  const ch = d.cross_hospital || [];
+  const trains = Array.from(new Set(ch.map(r => r.train)));
+  const tests  = Array.from(new Set(ch.map(r => r.test)));
+  const cellOf = (a, b) => ch.find(r => r.train === a && r.test === b);
+  const short = id => "H" + (id === "hospital_a" ? "A" : id === "hospital_b" ? "B" : id === "hospital_c" ? "C" : id.slice(-1).toUpperCase());
+  let matrix = '<table aria-label="Cross-hospital transfer matrix, AUROC"><thead><tr><th scope="col">trained at \\ tested at</th>' +
+    tests.map(t => '<th class="num" scope="col">' + short(t) + '</th>').join("") + '</tr></thead><tbody>';
+  trains.forEach(a => {
+    matrix += '<tr><td><b>' + short(a) + '</b> <span class="tiny muted">' + esc(a) + '</span></td>';
+    tests.forEach(b => {
+      if (a === b) { matrix += '<td class="num muted">—</td>'; return; }
+      const r = cellOf(a, b);
+      if (!r) { matrix += '<td class="num muted">—</td>'; return; }
+      const v = r.auroc, t = clamp((v - 0.5) / 0.45, 0, 1);
+      matrix += '<td class="num" style="background:rgba(13,148,136,' + (0.07 + 0.45 * t).toFixed(3) +
+        ');border-radius:6px"><b>' + auroc(v) + '</b><div class="tiny muted">AUPRC ' + auroc(r.auprc) + '</div></td>';
+    });
+    matrix += '</tr>';
+  });
+  matrix += '</tbody></table>';
+
+  /* lead-time table (pooled) */
+  const lt = d.lead_time_pooled || [];
+  const ltRows = lt.map(r =>
+    '<tr><td><span class="badge ' + (r.regime === "federated" ? "info" : r.regime === "centralized" ? "mute" : "ok") + '">' +
+      esc(r.regime) + '</span></td>' +
+    '<td class="num">' + pct1(r.caught_before_event) + '</td>' +
+    '<td class="num">' + (r.median_hours_before_mews_cross != null ? Number(r.median_hours_before_mews_cross).toFixed(1) + " h" : "—") + '</td>' +
+    '<td class="num">' + pct1(r.pct_alerting_before_mews) + '</td>' +
+    '<td class="num">' + pct1(r.pct_alerting_2h_before_mews) + '</td>' +
+    '<td class="num">' + pct1(r.false_alarm_rate) + '</td>' +
+    '<td class="num">' + nfmt(r.n_positive) + '</td></tr>').join("");
+
+  const cc = d.comm_cost || {};
+  const pv = d.privacy || {};
+
+  $("comparisonBody").innerHTML =
+    '<div class="panel" style="margin-top:0"><div class="panel-head"><h2>AUROC by hospital &amp; regime</h2></div>' +
+      '<div class="chart">' + barHTML + '</div>' +
+      legendHTML([{ name:"Local", color:C.slate }, { name:"Federated", color:C.teal }, { name:"Centralized", color:C.cyan }]) +
+    '</div>' +
+
+    '<div class="cols2" style="margin-top:14px">' +
+      '<div class="panel" style="margin-top:0"><div class="panel-head"><h2>Cross-hospital transfer</h2>' +
+        '<span class="small muted">rows: trained at · cols: tested at</span></div>' + matrix + '</div>' +
+      '<div class="panel" style="margin-top:0"><div class="panel-head"><h2>Decision thresholds</h2></div>' +
+        '<table><tbody>' + Object.keys(d.thresholds || {}).map(k =>
+          '<tr><td class="mono small">' + esc(k) + '</td><td class="num"><b>' +
+          Number(d.thresholds[k]).toFixed(2) + '</b></td></tr>').join("") + '</tbody></table></div>' +
+    '</div>' +
+
+    '<div class="panel"><div class="panel-head"><h2>Lead time vs. MEWS (pooled)</h2>' +
+      '<span class="small muted">percentages rounded to integers</span></div>' +
+      '<table aria-label="Lead time versus MEWS, pooled results"><thead><tr><th scope="col">Regime</th><th class="num" scope="col">Caught before event</th>' +
+      '<th class="num" scope="col">Median h before MEWS cross</th><th class="num" scope="col">% alerting before MEWS</th>' +
+      '<th class="num" scope="col">% alerting ≥2 h before MEWS</th><th class="num" scope="col">False alarm rate</th>' +
+      '<th class="num" scope="col">Positives</th></tr></thead><tbody>' + ltRows + '</tbody></table></div>' +
+
+    '<div class="panel"><div class="panel-head"><h2>Communication cost</h2></div>' +
+      '<table><tbody>' +
+      '<tr><td>Rounds</td><td class="num">' + nfmt(cc.rounds) + '</td><td>Clients</td><td class="num">' + nfmt(cc.clients) + '</td></tr>' +
+      '<tr><td>Model bytes</td><td class="num">' + fmtBytes(cc.model_param_bytes) + '</td>' +
+      '<td>Total (bidirectional)</td><td class="num">' + fmtBytes(cc.bytes_total_bidirectional) + '</td></tr>' +
+      '<tr><td>Raw records transferred</td><td class="num"><span class="badge ok">' + nfmt(cc.raw_patient_records_transferred) + '</span></td>' +
+      '<td>Transport</td><td class="num small">' + esc(pv.transport || "—") + '</td></tr>' +
+      '</tbody></table></div>';
+  /* disclaimer lives in the shared page footer — no duplicate here */
+}
+
+/* --------------------------- Privacy tab -------------------------------- */
+async function renderPrivacy(){
+  setLoading("privacyBody", "Loading privacy & security…");
+  let ov;
+  try {
+    ov = S.overview || await api("/api/overview");
+    S.overview = ov;
+  } catch (e) {
+    setError("privacyBody", e, "A clinician key or above is required for the privacy summary.");
+    return;
+  }
+  const pv = ov.privacy || {}, cc = ov.comm_cost || {};
+
+  const dpCard = pv.dp_enabled
+    ? '<div class="card"><div class="k">Differential privacy</div><div class="v teal">enabled</div>' +
+      '<div class="s">σ = ' + pv.dp_sigma + ' · clip ' + pv.dp_clip + ' · ε,δ = ' +
+      (pv.epsilon_delta == null ? "—" : esc(JSON.stringify(pv.epsilon_delta))) + '</div></div>'
+    : '<div class="card"><div class="k">Differential privacy</div><div class="v amber">off</div>' +
+      '<div class="s">DP noise disabled in this run — enable with <span class="mono">--dp-sigma</span></div></div>';
+
+  $("privacyBody").innerHTML =
+    '<div class="grid cards" style="margin-top:0">' +
+      '<div class="card"><div class="k">Raw data egress</div><div class="v green">' +
+        (pv.raw_data_leaves_hospital === false ? "0 records" : "REVIEW") + '</div>' +
+        '<div class="s">' + esc(pv.transport || "—") + '</div></div>' +
+      '<div class="card"><div class="k">Signed updates</div><div class="v teal">' + nfmt(pv.hmac_updates_verified) + '</div>' +
+        '<div class="s">HMAC-SHA256 verified · rejected <b class="' +
+        (pv.hmac_updates_rejected ? "v red" : "") + '">' + nfmt(pv.hmac_updates_rejected) + '</b></div></div>' +
+      dpCard +
+      '<div class="card"><div class="k">Access control</div><div class="v" style="font-size:17px;line-height:1.35">' +
+        esc(pv.access_control || "—") + '</div><div class="s">raw records transferred: ' +
+        nfmt(cc.raw_patient_records_transferred) + '</div></div>' +
+    '</div>' +
+
+    '<div class="panel"><div class="panel-head"><h2>What stays local</h2>' +
+      '<span class="small muted">only signed model weights cross the boundary</span></div>' +
+      '<div class="diag">' + privacyDiagram() + '</div></div>' +
+
+    '<div class="panel" id="auditPanel"><div class="panel-head"><h2>Audit log</h2>' +
+      '<span class="small muted">admin key required</span></div><div id="auditBody"></div></div>';
+
+  renderAudit();
+}
+
+function privacyDiagram(){
+  const w = 980, h = 330;
+  const hospitals = [
+    { id:"hospital_a", label:"Hospital A", y:34 },
+    { id:"hospital_b", label:"Hospital B", y:130 },
+    { id:"hospital_c", label:"Hospital C", y:226 }
+  ];
+  let g = "";
+  const serverX = 640, serverY = 96, serverW = 260, serverH = 150;
+
+  /* arrows first (behind boxes) */
+  hospitals.forEach(hs => {
+    const y = hs.y + 34;
+    g += '<defs><marker id="ah-' + hs.id + '" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">' +
+         '<path d="M0,0 L7,3 L0,6 Z" fill="' + C.teal + '"/></marker></defs>';
+    g += '<path d="M262 ' + y + ' C 420 ' + y + ', 480 ' + (serverY + serverH / 2) + ', ' + (serverX - 8) + ' ' + (serverY + serverH / 2) +
+         '" fill="none" stroke="' + C.teal + '" stroke-width="2" marker-end="url(#ah-' + hs.id + ')"/>';
+    g += '<text x="452" y="' + (y - 10) + '" fill="#0369a1" font-size="11.5" font-weight="600" text-anchor="middle">signed model updates only</text>';
+  });
+
+  /* hospital boxes with data icons that stay inside */
+  hospitals.forEach(hs => {
+    const y = hs.y;
+    g += '<rect x="34" y="' + y + '" width="228" height="68" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>';
+    g += '<text x="52" y="' + (y + 26) + '" fill="' + C.text + '" font-size="14" font-weight="600">' + esc(hs.label) + '</text>';
+    g += '<text x="52" y="' + (y + 46) + '" fill="' + C.muted + '" font-size="11">data never leaves</text>';
+    /* stacked-disk data icon */
+    for (let i = 0; i < 3; i++) {
+      const iy = y + 16 + i * 13;
+      g += '<ellipse cx="234" cy="' + iy + '" rx="16" ry="5" fill="' + (i === 0 ? "#dbe4ef" : "#eef2f7") +
+           '" stroke="' + C.slate + '" stroke-width="1"/>';
+    }
+    g += '<circle cx="234" cy="' + (y + 34) + '" r="21" fill="none" stroke="' + C.red + '" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.9"/>';
+    g += '<path d="M222 ' + (y + 22) + ' L246 ' + (y + 46) + '" stroke="' + C.red + '" stroke-width="2"/>';
+  });
+
+  /* central aggregation server */
+  g += '<rect x="' + serverX + '" y="' + serverY + '" width="' + serverW + '" height="' + serverH +
+       '" rx="12" fill="#f1f5f9" stroke="' + C.teal + '" stroke-width="1.6"/>';
+  g += '<text x="' + (serverX + serverW / 2) + '" y="' + (serverY + 32) + '" text-anchor="middle" fill="#0f766e"' +
+       ' font-size="14" font-weight="700">Aggregation server</text>';
+  /* server rack icon */
+  for (let i = 0; i < 3; i++) {
+    const ry = serverY + 48 + i * 26;
+    g += '<rect x="' + (serverX + 78) + '" y="' + ry + '" width="104" height="20" rx="4" fill="#e2e8f0" stroke="' + C.slate + '"/>';
+    g += '<circle cx="' + (serverX + 90) + '" cy="' + (ry + 10) + '" r="3.5" fill="' + C.amber + '"/>';
+    g += '<rect x="' + (serverX + 102) + '" y="' + (ry + 7) + '" width="64" height="6" rx="3" fill="' + C.grid + '"/>';
+  }
+  g += '<text x="' + (serverX + serverW / 2) + '" y="' + (serverY + serverH - 12) + '" text-anchor="middle" fill="' + C.muted +
+       '" font-size="11">averages weights · HMAC verifies each update</text>';
+
+  /* no-raw-records badge */
+  g += '<rect x="34" y="300" width="420" height="22" rx="6" fill="rgba(22,163,74,.10)" stroke="rgba(22,163,74,.40)"/>';
+  g += '<text x="46" y="315" fill="#15803d" font-size="11.5" font-weight="600">0 raw patient records cross the network boundary</text>';
+
+  return '<svg viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h +
+         '" role="img" aria-label="Diagram: three hospitals send signed model updates to a central aggregation server; raw patient data never leaves each hospital">' + g + '</svg>';
+}
+
+async function renderAudit(){
+  const body = $("auditBody");
+  if (!body) return;
+  if (S.role !== "admin") {
+    body.innerHTML = '<div class="state">Select an <b>admin</b> key in the header to load the audit log.' +
+      '<span class="hint">Current role: ' + esc(S.role || "none") + ' · /api/audit requires admin.</span></div>';
+    return;
+  }
+  setLoading("auditBody", "Loading audit log…");
+  try {
+    const d = await api("/api/audit");
+    const rows = (d.entries || []).slice(0, 200);
+    if (!rows.length) { body.innerHTML = '<div class="state">Audit log is empty.</div>'; return; }
+    body.innerHTML = '<div style="max-height:420px;overflow:auto"><table aria-label="Audit log"><thead><tr>' +
+      '<th scope="col">Timestamp</th><th scope="col">Event</th><th scope="col">Path</th><th class="num" scope="col">Status</th><th scope="col">Role</th>' +
+      '</tr></thead><tbody>' + rows.map(e => {
+        const st = e.status;
+        const cls = st === 200 ? "ok" : st === 401 ? "bad" : "warn";
+        return '<tr><td class="mono tiny">' + esc(e.ts) + '</td><td>' + esc(e.event) + '</td>' +
+          '<td class="mono small">' + esc(e.path) + '</td>' +
+          '<td class="num"><span class="badge ' + cls + '">' + st + '</span></td>' +
+          '<td class="small">' + esc(e.role || "—") + '</td></tr>';
+      }).join("") + '</tbody></table></div>' +
+      '<div class="small muted" style="margin-top:8px">showing ' + rows.length + ' most recent entries</div>';
+  } catch (e) {
+    setError("auditBody", e, "Audit access requires an admin key.");
+  }
+}
+
+/* ------------------------------ 7) bootstrap ---------------------------- */
+function initKeySelector(){
+  $("keySelect").addEventListener("change", e => {
+    S.key = e.target.value;
+    localStorage.setItem("fedcare_key", S.key);
+    updateRole();
+    hideBanner();
+    S.overview = null; S.comparison = null;
+    if (S.tab === "patients") { S.patient = null; $("detailBody").innerHTML = ""; }
+    renderTab();
+  });
+}
+async function init(){
+  initTabs();
+  initKeySelector();
+  initHospitalSeg();
+  /* sync hospital segmented control with any ?hospital= deep link */
+  document.querySelectorAll("#hospitalSeg button").forEach(x => {
+    const on = x.dataset.h === S.hospital;
+    x.classList.toggle("active", on);
+    x.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  try {
+    await loadKeys();                     /* must finish before the first fetch,
+                                             or a fresh browser sends no key → 401 */
+    if (!S.key) setError("overviewBody", new Error("No API keys available from /api/keys."));
+    else {
+      hideBanner();
+      /* prefetch overview: warms the cache for every tab and guarantees the
+         shared disclaimer is populated even when landing on #comparison etc. */
+      try {
+        const d = await api("/api/overview");
+        S.overview = d;
+        if (d.disclaimer) $("disclaimerText").textContent = d.disclaimer;
+      } catch (e) { /* per-tab renderers surface their own errors */ }
+    }
+  } catch (e) {
+    $("keySelect").innerHTML = '<option>unavailable</option>';
+    $("roleText").textContent = "key load failed";
+    /* keep the current tab visible with an inline error rather than a blank page */
+    if (!$("overviewBody").textContent.trim()) setError("overviewBody", e);
+  }
+  renderTab();                            /* start on Overview (or #hash tab) */
+  const hash = (location.hash || "").replace("#", "");
+  if (["overview","patients","comparison","privacy"].includes(hash) && hash !== S.tab)
+    activateTab($("tab-" + hash));
+}
+document.addEventListener("DOMContentLoaded", init);
+</script>
+</body>
+</html>

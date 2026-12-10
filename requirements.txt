@@ -1,0 +1,11 @@
+# Install torch (CPU build) FIRST from the PyTorch index, then this file:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt
+flwr>=1.18
+fastapi
+uvicorn[standard]
+numpy
+pandas
+scikit-learn
+shap
+pytest
