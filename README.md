@@ -13,6 +13,10 @@ each hospital.
 > **Before quoting any result from this repo, read
 > [Limitations](#limitations--what-this-prototype-does-not-do)** — including
 > that the reference run had differential privacy **disabled**.
+>
+> **This is a research prototype, not a clinical product.** The seven-phase path
+> from here to clinical use — and what is already done against it — is in
+> [ROADMAP.md](ROADMAP.md).
 
 ## The five challenges, and how this prototype solves them
 
@@ -103,6 +107,7 @@ python scripts\run_demo.py --skip-serve          # pipeline only
 
 ```
 federated-clinical-ai/
+├── ROADMAP.md          7-phase path to clinical use, with current status per item
 ├── scripts/            generate_data · train_local · run_federated · evaluate · tamper_demo · run_demo · serve
 ├── src/fedcare/
 │   ├── config.py       paths, modalities, fixed normalizers, privacy knobs, API keys
