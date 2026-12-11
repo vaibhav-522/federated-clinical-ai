@@ -5,6 +5,7 @@ patient data), so building them shares no information between hospitals.
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 # --------------------------------------------------------------------------- paths
@@ -120,12 +121,40 @@ MC_PASSES = 15               # MC-dropout passes for uncertainty
 DP_SIGMA = 0.0               # noise multiplier; >0 enables client-side DP-FedAvg noise
 DP_CLIP = 1.0                # L2 clip bound for client model deltas
 DP_DELTA = 1e-5
-HMAC_SECRET = "fedcare-demo-hmac-secret"   # demo only; use a KMS-managed secret in production
-API_KEYS: dict[str, str] = {
+
+# The values below are PUBLIC DEMO PLACEHOLDERS committed on purpose so the
+# hackathon demo runs out of the box. They are not secrets. Override both in
+# any shared or production deployment:
+#   FEDCARE_HMAC_SECRET=<random 32+ bytes>
+#   FEDCARE_API_KEYS=fk-prod-1:clinician,fk-prod-2:admin
+HMAC_SECRET = os.environ.get("FEDCARE_HMAC_SECRET", "fedcare-demo-hmac-secret")
+
+_API_KEY_ROLES = ("clinician", "researcher", "admin")
+_DEMO_API_KEYS: dict[str, str] = {
     "fk-clinician-000": "clinician",
     "fk-researcher-000": "researcher",
     "fk-admin-000": "admin",
 }
+
+
+def _load_api_keys() -> dict[str, str]:
+    """Read `FEDCARE_API_KEYS` as `key:role,key:role`; fall back to demo keys."""
+    raw = os.environ.get("FEDCARE_API_KEYS", "").strip()
+    if not raw:
+        return dict(_DEMO_API_KEYS)
+    keys: dict[str, str] = {}
+    for pair in raw.split(","):
+        pair = pair.strip()
+        if not pair or ":" not in pair:
+            continue
+        key, role = (part.strip() for part in pair.split(":", 1))
+        if key and role.lower() in _API_KEY_ROLES:
+            keys[key] = role.lower()
+    return keys or dict(_DEMO_API_KEYS)
+
+
+API_KEYS: dict[str, str] = _load_api_keys()
+
 FL_SERVER_PORT = 8093
 
 DISCLAIMER = (

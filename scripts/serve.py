@@ -13,7 +13,8 @@ def main() -> None:
     args = ap.parse_args()
     from fedcare.api import serve
     print(f"Dashboard: http://{args.host}:{args.port}/  "
-          f"(API keys: fk-clinician-000 / fk-researcher-000 / fk-admin-000)")
+          f"(bootstrap key: fk-clinician-000 — researcher/admin keys are not "
+          f"served over HTTP; enter them in the key selector)")
     serve(host=args.host, port=args.port)
 
 

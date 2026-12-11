@@ -4,8 +4,11 @@ Flow (matches the proposed architecture):
   1. each hospital keeps its own windows.npz on disk (never transferred);
   2. every hospital trains its local copy of the multimodal model;
   3. only model weights are sent to the central aggregation server;
-  4. every update is HMAC-signed; the strategy verifies before aggregating;
-  5. optional client-side DP: clip + Gaussian noise on the model delta;
+  4. every update is HMAC-signed under that hospital's own derived key, bound
+     to (round, sender, sample count) — the strategy verifies against its own
+     view of the round before aggregating, so replay and re-attribution fail;
+  5. optional client-side DP: clip + Gaussian noise drawn from a fresh CSPRNG
+     each round, so the noise is unpredictable and never repeats;
   6. the server Federated-Averages verified updates and redistributes them.
 
 Runs as one process with a real gRPC server thread + one client thread per
@@ -61,19 +64,28 @@ class HospitalClient(fl.client.NumPyClient):
         new_weights = get_weights(self.model)
         delta = [n - np.asarray(o, dtype=np.float32) for n, o in zip(new_weights, parameters)]
         pre_norm = float(np.sqrt(sum(float(np.linalg.norm(d)) ** 2 for d in delta)))
+        server_round = int(config.get("server_round", 0))
         if self.dp_sigma > 0:
-            seed = sum(ord(c) for c in self.hospital_id) % (2**31)
+            # Fresh CSPRNG every round. The previous implementation seeded from
+            # hospital_id — which is published in the update metrics — so the
+            # same noise array was re-added each round and anyone holding the
+            # id could regenerate and subtract it exactly, leaving no privacy.
             delta, _ = security.privatize_delta(delta, self.dp_sigma, self.clip,
-                                                rng=np.random.default_rng(seed))
+                                                rng=security.secure_rng())
         sent = [np.asarray(o, dtype=np.float32) + d for o, d in zip(parameters, delta)]
         sent = [s.astype(np.float32) for s in sent]
-        sig = security.sign_update(sent, self.secret)   # sign exactly what is transmitted
+        # Sign exactly what is transmitted, bound to round + sender + count so
+        # the server can reject replayed or re-attributed updates.
+        sig = security.sign_update(sent, self.secret, round_idx=server_round,
+                                   sender=self.hospital_id,
+                                   num_examples=self.n_train)
         metrics = {
             "hmac": sig,
             "bytes": weights_nbytes(sent),
             "train_loss": float(history[-1]["train_loss"]),
             "update_norm": float(pre_norm),
             "hospital": self.hospital_id,
+            "server_round": server_round,
         }
         return sent, self.n_train, metrics
 
@@ -105,11 +117,16 @@ def _weighted_avg(results, skip: set[str] | None = None) -> dict:
 
 
 class SecureFedAvg(fl.server.strategy.FedAvg):
-    """FedAvg + HMAC verification of every client update + comm accounting."""
+    """FedAvg + HMAC verification of every client update + comm accounting.
 
-    def __init__(self, secret: str, out_dir: Path, **kwargs) -> None:
+    `master_secret` is held only by the server; each hospital is issued its own
+    derived key (`security.hospital_secret`), so one hospital cannot forge an
+    update that verifies as another's.
+    """
+
+    def __init__(self, master_secret: str, out_dir: Path, **kwargs) -> None:
         super().__init__(**kwargs)
-        self.secret = secret
+        self.master_secret = master_secret
         self.out_dir = Path(out_dir)
         self.out_dir.mkdir(parents=True, exist_ok=True)
         self.round_idx = 0
@@ -122,9 +139,17 @@ class SecureFedAvg(fl.server.strategy.FedAvg):
         verified = []
         for proxy, res in results:
             arrays = parameters_to_ndarrays(res.parameters)
-            ok = security.verify_update(arrays, res.metrics.get("hmac"), self.secret)
+            sender = str(res.metrics.get("hospital", ""))
+            # Verify against the SERVER's view of round/sender/count, never the
+            # client's claims: a payload captured in round 3 fails in round 5,
+            # and an update captured from A fails when resubmitted as B's.
+            ok = security.verify_update(
+                arrays, res.metrics.get("hmac"),
+                security.hospital_secret(sender, self.master_secret),
+                round_idx=server_round, sender=sender,
+                num_examples=int(res.num_examples))
             rec = {"round": server_round,
-                   "hospital": res.metrics.get("hospital", "?"), "verified": bool(ok),
+                   "hospital": sender or "?", "verified": bool(ok),
                    "bytes": int(res.metrics.get("bytes", 0)),
                    "update_norm": float(res.metrics.get("update_norm", 0.0))}
             self.verifications.append(rec)
@@ -176,15 +201,18 @@ def run_federated(rounds: int = C.FL_ROUNDS, local_epochs: int = C.FL_LOCAL_EPOC
         raise RuntimeError(f"no free port in {port}..{port + 50}")
 
     fit_agg = lambda fit_metrics: _weighted_avg(          # [(n_examples, metrics), ...]
-        fit_metrics, skip={"bytes", "update_norm", "hmac"})
+        fit_metrics, skip={"bytes", "update_norm", "hmac", "server_round"})
     eval_agg = lambda eval_metrics: _weighted_avg(eval_metrics)
 
     strategy = SecureFedAvg(
-        secret=C.HMAC_SECRET, out_dir=out_dir,
+        master_secret=C.HMAC_SECRET, out_dir=out_dir,
         fraction_fit=1.0, fraction_evaluate=1.0,
         min_fit_clients=len(hospitals), min_evaluate_clients=len(hospitals),
         min_available_clients=len(hospitals),
         fit_metrics_aggregation_fn=fit_agg, evaluate_metrics_aggregation_fn=eval_agg,
+        # Tell each client which round it is signing for — this is what the
+        # server later uses to reject a replayed update from an earlier round.
+        on_fit_config_fn=lambda server_round: {"server_round": int(server_round)},
         initial_parameters=ndarrays_to_parameters(get_weights(make_model(seed=7))),
     )
 
@@ -201,7 +229,9 @@ def run_federated(rounds: int = C.FL_ROUNDS, local_epochs: int = C.FL_LOCAL_EPOC
             except OSError:
                 time.sleep(0.1)
         try:
-            client = HospitalClient(hospital_id, data, dp_sigma, clip, C.HMAC_SECRET,
+            # Each hospital receives ONLY its own derived key.
+            client = HospitalClient(hospital_id, data, dp_sigma, clip,
+                                    security.hospital_secret(hospital_id),
                                     local_epochs, seed=100 + i)
             fl.client.start_numpy_client(server_address=f"127.0.0.1:{port}", client=client)
         except Exception as exc:                   # pragma: no cover

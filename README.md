@@ -9,6 +9,10 @@ each hospital.
 > **Disclaimer:** all data is **synthetic and de-identified**. Predictions are
 > research / clinical decision-support outputs — never autonomous diagnosis or
 > treatment decisions.
+>
+> **Before quoting any result from this repo, read
+> [Limitations](#limitations--what-this-prototype-does-not-do)** — including
+> that the reference run had differential privacy **disabled**.
 
 ## The five challenges, and how this prototype solves them
 
@@ -18,7 +22,7 @@ each hospital.
 | 2 | **Federated learning** | `federated.py` — Flower (FedAvg), 3 real gRPC client threads, one per hospital; only signed model weights are transmitted |
 | 3 | **Early deterioration prediction** | `synthetic.py` — latent acuity trajectory generates trends *before* events; model is time-series based, compared against fixed-threshold MEWS in `evaluate.py` |
 | 4 | **Explainable AI** | `explain.py` — grouped occlusion (which feature), 6 h temporal chunks + hourly heatmap (when), MC-dropout uncertainty (how sure), generated rationale sentence |
-| 5 | **Privacy & security** | `security.py` — HMAC-SHA256-signed updates verified server-side before aggregation, optional client-side differential privacy with (ε, δ) accounting, role-based API keys, full audit log |
+| 5 | **Privacy & security** | `security.py` — HMAC-SHA256 updates signed under each hospital's own derived key and bound to (round, sender, sample count), verified server-side before aggregation; optional client-side differential privacy with (ε, δ) accounting and a fresh CSPRNG per round; role-based API keys, full audit log |
 
 ## Architecture
 
@@ -27,9 +31,9 @@ each hospital.
  (data/A/…)        (data/B/…)        (data/C/)      ← raw data NEVER leaves
    │ local train      │ local train      │ local train
    ▼                  ▼                  ▼
- signed model delta + HMAC  (Flower / gRPC, localhost)
+ client side: clip Δ → DP noise (fresh CSPRNG each round) → HMAC over (round, sender, count)
    └──────────────►  FedAvg aggregation server  ◄──────────────┘
-                     (verifies signature → clips → optional DP noise → averages)
+                     (derives the sender's own key → verifies MAC → averages)
    ◄──────────────  updated global parameters  ──────────────┘
                          │
         ┌────────────────┴─────────────────┐
@@ -108,11 +112,11 @@ federated-clinical-ai/
 │   ├── train.py        training / metrics / thresholds / checkpoints
 │   ├── federated.py    Flower clients, SecureFedAvg strategy, artifacts
 │   ├── explain.py      occlusion explanations, temporal heatmap, rationale
-│   ├── security.py     HMAC signing, DP-FedAvg noise, zCDP accountant, RBAC, audit log
+│   ├── security.py     MAC signing (round/sender/count-bound, per-hospital keys), secure DP noise, zCDP accountant, RBAC, audit log
 │   ├── evaluate.py     local vs federated vs centralized + lead-time + comm/privacy
 │   ├── api.py          FastAPI endpoints (role-guarded, audited)
 │   └── dashboard/      single-file doctor dashboard (offline, inline SVG charts)
-├── tests/              smoke tests (pytest -q)
+├── tests/              22 tests: DP noise source, MAC binding, SecureFedAvg, API guards (pytest -q)
 ├── data/               generated per-hospital windows (never transmitted)
 └── artifacts/          models, fl_history.json, comparison.json, audit.log
 ```
@@ -126,15 +130,64 @@ federated-clinical-ai/
 - **Patient-level train/val/test splits** — no window leakage across splits.
 - **Non-IID hospitals** (age, comorbidity, lab frequency, base rates, note style)
   — this is why federation beats single-site training.
-- **HMAC verification lives in the aggregation strategy** — a tampered or
-  unsigned update is rejected before it can influence the global model
-  (`scripts/tamper_demo.py`).
+- **HMAC verification lives in the aggregation strategy** — a tampered,
+  unsigned, replayed or re-attributed update is rejected before it can
+  influence the global model. The MAC covers **(round, sender, sample count)**
+  as well as the weights, and each hospital has its **own derived key**
+  (`security.hospital_secret`), so one hospital cannot forge another's update
+  (`scripts/tamper_demo.py`). This protects the *transport*; it does not stop a
+  client that holds its own valid key from sending a poisoned-but-validly-signed
+  update — see Limitations.
 - **DP is client-side clip + Gaussian noise** with a conservative zCDP
-  accountant (no subsampling amplification) — honest upper bound on ε.
+  accountant (no subsampling amplification) — honest upper bound on ε. Noise is
+  drawn from a **fresh CSPRNG every round** (`security.secure_rng()`): it must
+  never be seeded from anything public such as the hospital id, or an observer
+  can regenerate and subtract it and the guarantee collapses to nothing. A
+  regression test enforces this.
 - **Thresholds are chosen to hold ~96 % per-window specificity on validation**
   (never on test), so lead-time comparisons against MEWS are fair. This is the
   operating point that balances early alerts against false alarms — tune
   `TARGET_SPECIFICITY` in `config.py` to move along that curve.
+
+## Limitations — what this prototype does not do
+
+Read this before quoting any number from this repo.
+
+**Data and results**
+
+| Limitation | Detail |
+|---|---|
+| **All data is synthetic** | Generated by `synthetic.py` from a latent-acuity model. Nothing here is evidence the approach works on real patients — the generator encodes assumptions the model then recovers. |
+| **The task is too easy** | Pooled AUROC is 0.995–0.999, and **1.000** at Hospital C for both federated and centralized. Saturated metrics cannot discriminate between good and great models. |
+| **~26 % false-alarm rate** | Federated pooled: 26.3 % of stable patients alerted (38 % for the single-site local models). Roughly one in four alerts on a stable patient is wrong. |
+| **Only 31 positive test patients** | All early-warning statistics (lead time, % caught, false-alarm rate) rest on 31 events. A couple of patients moving would shift the medians materially. No confidence intervals are reported. |
+| **No calibration step** | Brier score is reported but there is no reliability curve or ECE. Probabilities are not guaranteed to be well-calibrated — which matters, because alerts are driven by a probability threshold. |
+| **No fairness / subgroup check** | Performance is never sliced by sex, age or comorbidity, even though `female`, `age_z` and the comorbidity flags are in the feature set. Equal performance across groups is *assumed*, not measured. |
+
+**Privacy and security**
+
+| Limitation | Detail |
+|---|---|
+| **DP was OFF in the reference run** | `comparison.json` → `dp_enabled: false`, `epsilon_delta: null`. Every number in *Results* below is **non-private**. Run with `--dp-sigma` to enable it. |
+| **No secure aggregation** | The server receives each hospital's **individual** model delta, not just the average. With DP off, it sees raw per-hospital updates. DP is the only thing standing between the server and those deltas. |
+| **HMAC protects the transport, not intent** | Signing binds (round, sender, sample count), so replay, re-attribution and in-flight tampering are rejected. It does **not** stop a hospital that holds its own valid key from submitting a deliberately poisoned update — that signature verifies. There is no robust aggregation (Krum/trimmed mean) and no update-anomaly detection. |
+| **No TLS** | Loopback gRPC and HTTP only. Nothing is encrypted in transit. |
+| **Demo credentials are public** | `HMAC_SECRET` and the clinician API key ship as committed placeholders so the demo runs out of the box. They are **not secrets** — override with `FEDCARE_HMAC_SECRET` and `FEDCARE_API_KEYS`. `/api/keys` serves clinician keys only; researcher/admin keys must be entered locally. |
+
+**Federated learning and model**
+
+| Limitation | Detail |
+|---|---|
+| **3 hospitals, one machine, one process** | Flower threads over loopback. No real network partition, no stragglers, no partial participation, no client drop-out. |
+| **Basic FedAvg** | Uniform weighting by sample count. No FedProx/SCAFFOLD, no non-IID robustness beyond what FedAvg gives you. |
+| **Clinical text is a fixed 37-phrase vocabulary** | `TEXT_VOCAB` in `config.py`. Not NLP — the model sees phrase counts, never note text. |
+
+**Testing**
+
+The suite (`22 tests`) covers HMAC context binding, replay/re-attribution
+rejection, per-hospital keys, the DP noise source, `SecureFedAvg`'s
+accept/reject path, and API role guards. It does **not** cover: the full
+Flower gRPC round trip, training convergence, or the dashboard front end.
 
 ## Known prototype limits → expansion path
 
@@ -150,21 +203,27 @@ federated-clinical-ai/
 
 ## Results from the reference run (synthetic data)
 
+> **DP was OFF for this run** (`dp_enabled: false`, `epsilon_delta: null`).
+> These are non-private numbers. `python scripts\run_demo.py --dp-sigma 1.0`
+> produces a private run — expect the metrics to move, because the noise is
+> real. See [Limitations](#limitations--what-this-prototype-does-not-do).
+
 ```
 POOLED TEST PERFORMANCE          local    federated  centralized
-  AUROC                          0.995      0.998       0.999
-  AUPRC                          0.931      0.974       0.980
-  Brier                          0.017      0.015       0.010
+  AUROC                          0.995      0.999       0.999
+  AUPRC                          0.931      0.982       0.980
+  Brier                          0.017      0.012       0.010
 
 EARLY WARNING vs MEWS (pooled, 31 positive test patients)
   caught before the event        100%       100%        100%
   median lead over MEWS        -0.33h     +4.17h      +4.17h
-  false-alarm rate (stable)      38%        33%         34%
+  false-alarm rate (stable)      38%        26%         34%
 
 PRIVACY & COST
   raw patient records transferred : 0
   model bytes (both directions)   : 11,700,720  (~195 KB params x 3 clients x 10 rounds x 2)
   updates HMAC-signed/verified    : 30 / 0 rejected
+  differential privacy            : OFF for this run
 ```
 
 Read it as: **single-site models barely beat the fixed MEWS threshold; the
@@ -188,6 +247,30 @@ shows why federation is needed in the first place.
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-Covers HMAC/tamper detection, DP noise + ε accounting, synthetic data
-invariants (labels, splits, no post-event windows), model forward/round-trip,
-and the explanation contract.
+**22 tests**, covering:
+
+- **DP noise source** — regression test proving noise is independent every round
+  and *not* reproducible from the hospital id (the original bug: the seed was
+  `sum(ord(c) for c in hospital_id)`, published in the update metrics, so the
+  same noise was re-added each round and any observer could subtract it);
+- **HMAC context binding** — replay into another round, re-attribution to a
+  different hospital, inflated sample count, byte tampering, missing signature;
+- **per-hospital keys** — distinct, server-reproducible, never the master;
+- **`SecureFedAvg`** — accepts honest updates, rejects replayed / re-attributed /
+  tampered / unattributed ones, and a poisoned update neither blocks the round
+  nor blends into the aggregate;
+- **API** — role guards on every route, `/api/keys` never serving
+  researcher/admin credentials, `/api/whoami` describing only the key presented;
+- plus the original smoke tests: synthetic data invariants (labels, patient-level
+  splits, no post-event windows), model forward/round-trip, MC-dropout
+  uncertainty, and the explanation contract.
+
+Not covered: the full Flower gRPC round trip, training convergence, and the
+dashboard front end.
+
+## Configuration via environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `FEDCARE_HMAC_SECRET` | `fedcare-demo-hmac-secret` | Master secret from which each hospital's MAC key is derived. **Public demo value — override it.** |
+| `FEDCARE_API_KEYS` | demo keys | `key:role,key:role` pairs, e.g. `fk-prod-1:clinician,fk-prod-2:admin`. Roles: `clinician`, `researcher`, `admin`. |

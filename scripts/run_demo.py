@@ -101,8 +101,10 @@ def main() -> None:
 
     if not args.skip_serve:
         from fedcare.api import serve
+        bootstrap = ", ".join(k for k, r in C.API_KEYS.items() if r == "clinician")
         print(f"\nServing dashboard at http://127.0.0.1:{args.port}/  "
-              f"(keys: {', '.join(C.API_KEYS)})")
+              f"(bootstrap key: {bootstrap}; admin/researcher keys are not served "
+              f"over HTTP — enter them locally)")
         serve(port=args.port)
 
 

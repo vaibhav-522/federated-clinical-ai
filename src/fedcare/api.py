@@ -281,10 +281,36 @@ def health():
     return {"status": "ok", "service": "fedcare"}
 
 
+@app.get("/api/whoami")
+def whoami(x_api_key: str | None = Header(default=None)):
+    """Return the role of the key the caller already presents.
+
+    Safe to expose: it discloses nothing about any key the caller does not
+    already hold. Used by the dashboard to resolve a manually entered key,
+    since `/api/keys` deliberately no longer hands out admin/researcher
+    credentials.
+    """
+    role = security.authenticate(x_api_key)
+    if not role:
+        raise HTTPException(status_code=401, detail="unknown API key")
+    return {"key": x_api_key, "role": role}
+
+
 @app.get("/api/keys")
 def keys():
-    """Public demo keys (this is a prototype; keys are not secret in a demo)."""
-    return {"keys": [{"key": k, "role": v} for k, v in C.API_KEYS.items()]}
+    """Bootstrap keys for the dashboard — lowest privilege only.
+
+    Serves just the clinician-level keys so an unauthenticated caller can never
+    obtain an admin or researcher credential (this endpoint previously returned
+    every key, including `fk-admin-000`, to anyone who could reach the port).
+    Higher-privilege keys come from `FEDCARE_API_KEYS` and must be entered by
+    hand in the dashboard's key selector.
+    """
+    visible = {k: v for k, v in C.API_KEYS.items() if v == "clinician"}
+    return {
+        "keys": [{"key": k, "role": v} for k, v in visible.items()],
+        "note": "clinician keys only; admin/researcher keys must be supplied locally",
+    }
 
 
 def serve(host: str = "127.0.0.1", port: int = 8000) -> None:

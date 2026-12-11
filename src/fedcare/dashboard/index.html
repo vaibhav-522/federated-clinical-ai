@@ -377,12 +377,30 @@ async function loadKeys(){
   const data = await api("/api/keys");
   S.keys = (data && data.keys) ? data.keys : [];
   const sel = $("keySelect");
+  const previous = S.key;
   sel.innerHTML = S.keys.map(k =>
-    '<option value="' + esc(k.key) + '">' + esc(k.key) + " · " + esc(k.role) + "</option>").join("");
-  const stored = S.keys.find(k => k.key === S.key);
-  S.key = stored ? stored.key : (S.keys[0] ? S.keys[0].key : "");
+    '<option value="' + esc(k.key) + '">' + esc(k.key) + " · " + esc(k.role) + "</option>").join("")
+    + '<option value="__manual__">Enter another key…</option>';
+  const stored = S.keys.find(k => k.key === previous);
+  if (stored) {
+    S.key = stored.key;
+  } else if (previous) {
+    /* a key from a previous session that /api/keys no longer returns — keep it
+       and ask the server what role it has, rather than silently downgrading */
+    S.keys.push({ key: previous, role: await resolveRole(previous) });
+    S.key = previous;
+  } else {
+    S.key = S.keys[0] ? S.keys[0].key : "";
+  }
   if (S.key) sel.value = S.key;
   updateRole();
+}
+async function resolveRole(key){
+  try {
+    const r = await fetch("/api/whoami", { headers: { "X-API-Key": key } });
+    if (r.ok) return (await r.json()).role || "custom";
+  } catch (e) { /* server unreachable — fall through */ }
+  return "custom";
 }
 function updateRole(){
   const k = S.keys.find(x => x.key === S.key);
@@ -1319,8 +1337,20 @@ async function renderAudit(){
 
 /* ------------------------------ 7) bootstrap ---------------------------- */
 function initKeySelector(){
-  $("keySelect").addEventListener("change", e => {
-    S.key = e.target.value;
+  $("keySelect").addEventListener("change", async e => {
+    if (e.target.value === "__manual__") {
+      const entered = prompt(
+        "Paste an API key.\n\n/admin and researcher keys are no longer served over HTTP, " +
+        "so they must be entered here.", S.key || "");
+      const key = (entered || "").trim();
+      if (!key) { e.target.value = S.key; return; }   // cancelled — keep current key
+      S.keys = S.keys.filter(k => k.key !== key);
+      S.keys.push({ key, role: await resolveRole(key) });
+      S.key = key;
+      e.target.value = key;
+    } else {
+      S.key = e.target.value;
+    }
     localStorage.setItem("fedcare_key", S.key);
     updateRole();
     hideBanner();
