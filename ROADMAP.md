@@ -184,20 +184,22 @@ Status marks:
 
 ## Claims ahead of the implementation
 
-These are statements the project currently makes that the code does not back.
-They should be corrected **before** this is shown to a reviewer, regulator or
-partner.
+These are statements the project has made that the code does not back. The two
+deck ones were corrected when ROADMAP.md was added; the underlying gaps remain
+open.
 
-1. **⚠️ The pitch deck claims TLS.** `scripts/make_ppt.py:235` renders
+1. **✅ Fixed — the pitch deck claimed TLS.** Slide 3 previously rendered
    *"TLS in transit — In-transit encryption between hospital, Flower server and
-   FastAPI."* **There is no TLS in this codebase.** Flower gRPC runs plaintext
-   on loopback, and FastAPI serves plain HTTP. Either implement TLS or remove
-   the claim.
+   FastAPI."* **There is no TLS in this codebase** — Flower gRPC runs plaintext
+   on loopback and FastAPI serves plain HTTP. The bullet was replaced with a
+   claim that is true (*per-site derived signing keys*). **The gap itself is
+   still open:** implementing TLS remains a Phase 4 item.
 
-2. **🟡 The deck's "DP hook available" is thin.** `make_ppt.py:237` is
-   literally true — DP exists and `--dp-sigma` configures it — but DP was
-   **off** in every reported result, and until `da7374d` its noise was
-   subtractable. Quote the ε of an actual run, or say it is not yet validated.
+2. **✅ Fixed — the deck's "DP hook available" was thin.** Reworded to
+   *"Client-side clip + Gaussian noise with (ε,δ) accounting, configurable per
+   run"*, which is exactly what the code does. Note that DP was **off** in every
+   reported result, and until `da7374d` its noise was subtractable — quote an
+   actual run's ε before presenting this as a privacy guarantee.
 
 3. **🟡 "100 % caught before the event" is a point estimate on 31 patients.**
    It is presented in the README results table and on the deck without a

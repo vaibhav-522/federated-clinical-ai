@@ -232,9 +232,9 @@ txbox(s, Inches(0.85), Inches(4.7), Inches(11.5), Inches(0.35),
       "SECURITY & DATA PLUMBING", size=13, color=RED, bold=True)
 bullets(s, Inches(0.85), Inches(5.0), Inches(11.2), [
     ("HMAC-SHA256", "Every federated update is signed & verified (30/30 updates verified)."),
-    ("TLS in transit", "In-transit encryption between hospital, Flower server and FastAPI."),
+    ("Per-site keys", "Each hospital signs with its own derived key — one site cannot forge another's update."),
     ("RBAC", "Role keys: clinician / researcher / admin with per-request audit trail."),
-    ("DP hook", "Differential privacy hook available (sigma configurable)."),
+    ("Differential privacy", "Client-side clip + Gaussian noise with (ε,δ) accounting, configurable per run."),
 ], size=14, gap=0.55, bullet_color=RED)
 
 footer(s, 3)
