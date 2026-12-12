@@ -1,0 +1,26 @@
+# VCS and environments — never useful in the image, and .venv alone would be
+# hundreds of MB of build context.
+.git
+.gitignore
+.venv
+venv
+
+# Python build/test junk.
+__pycache__
+**/__pycache__
+*.pyc
+.pytest_cache
+*.egg-info
+**/*.egg-info
+
+# Model artifacts and generated datasets. Both are regenerable by
+# `scripts/run_demo.py` and both are gitignored anyway, so baking in whatever
+# happened to be lying around the build machine would make images
+# non-reproducible: two builds of the same commit would serve different
+# models. Excluded instead — the first container boot generates data and
+# trains, then a named volume keeps the result (README → Deployment).
+#
+# If you would rather serve an existing model without waiting, mount it:
+#   docker run -v "$PWD/artifacts:/app/artifacts" ...
+data/
+artifacts/

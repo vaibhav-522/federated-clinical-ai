@@ -1,0 +1,39 @@
+# FedCare — API + dashboard.
+#
+#   export FEDCARE_HMAC_SECRET=$(python -c 'import secrets;print(secrets.token_hex(32))')
+#   export FEDCARE_API_KEYS=fk-clinician-1:clinician,fk-admin-1:admin
+#   docker compose up --build
+#
+# Both variables are REQUIRED: compose refuses to start without them rather
+# than silently falling back to the shipped demo credentials (which are in the
+# public source and are therefore not credentials at all).
+#
+# First boot trains (data + local models + federated round + evaluation) and
+# stores the result in the named volumes below, so only the first boot pays
+# for it. See README → Deployment.
+services:
+  fedcare:
+    build:
+      context: .
+    image: fedcare:0.1.0
+    ports:
+      # web only — 8093 (Flower gRPC) stays loopback-internal
+      - "8000:8000"
+    environment:
+      FEDCARE_HMAC_SECRET: ${FEDCARE_HMAC_SECRET:?Set FEDCARE_HMAC_SECRET before starting - see README section 'Deployment'}
+      FEDCARE_API_KEYS: ${FEDCARE_API_KEYS:?Set FEDCARE_API_KEYS before starting - see README section 'Deployment'}
+      # Point at your own reverse proxy if you put TLS in front (README).
+      # The app itself speaks plain HTTP - it has no TLS of its own.
+    volumes:
+      # Named volumes (not bind mounts): they avoid the uid-10001 permission
+      # problems bind mounts cause under Docker Desktop for Windows and macOS,
+      # and a fresh volume inherits the mountpoint's ownership from the image
+      # — which is why the Dockerfile creates /app/data and /app/artifacts
+      # explicitly, even though .dockerignore keeps their contents out.
+      - artifacts:/app/artifacts
+      - data:/app/data
+    restart: unless-stopped
+
+volumes:
+  artifacts:
+  data:

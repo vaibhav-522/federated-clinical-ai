@@ -108,7 +108,10 @@ python scripts\run_demo.py --skip-serve          # pipeline only
 ```
 federated-clinical-ai/
 ├── ROADMAP.md          7-phase path to clinical use, with current status per item
-├── scripts/            generate_data · train_local · run_federated · evaluate · tamper_demo · run_demo · serve
+├── Dockerfile          API + dashboard image (Python 3.12-slim, CPU torch)
+├── .dockerignore       keeps .venv, data/ and artifacts/ out of the build context
+├── docker-compose.yml  one service, two named volumes, refuses to start without secrets
+├── scripts/            generate_data · train_local · run_federated · evaluate · tamper_demo · run_demo · serve · docker_entrypoint
 ├── src/fedcare/
 │   ├── config.py       paths, modalities, fixed normalizers, privacy knobs, API keys
 │   ├── synthetic.py    non-IID 3-hospital generator (latent acuity → vitals/labs/ECG/text)
@@ -121,7 +124,7 @@ federated-clinical-ai/
 │   ├── evaluate.py     local vs federated vs centralized + lead-time + comm/privacy
 │   ├── api.py          FastAPI endpoints (role-guarded, audited)
 │   └── dashboard/      single-file doctor dashboard (offline, inline SVG charts)
-├── tests/              22 tests: DP noise source, MAC binding, SecureFedAvg, API guards (pytest -q)
+├── tests/              28 tests: DP noise source, MAC binding, SecureFedAvg, API guards, container entrypoint (pytest -q)
 ├── data/               generated per-hospital windows (never transmitted)
 └── artifacts/          models, fl_history.json, comparison.json, audit.log
 ```
@@ -189,9 +192,10 @@ Read this before quoting any number from this repo.
 
 **Testing**
 
-The suite (`22 tests`) covers HMAC context binding, replay/re-attribution
+The suite (`28 tests`) covers HMAC context binding, replay/re-attribution
 rejection, per-hospital keys, the DP noise source, `SecureFedAvg`'s
-accept/reject path, and API role guards. It does **not** cover: the full
+accept/reject path, API role guards, and the container entrypoint's
+readiness/training decisions. It does **not** cover: the full
 Flower gRPC round trip, training convergence, or the dashboard front end.
 
 ## Known prototype limits → expansion path
@@ -231,6 +235,16 @@ PRIVACY & COST
   differential privacy            : OFF for this run
 ```
 
+> **A second run does not reproduce these digits exactly.** Re-running the
+> pipeline from an empty directory — which is what the container does on
+> first boot — reproduced the AUROCs (0.995 / 0.999 / 0.999) and both lead
+> times, but not the federated row's other figures: false alarms came out at
+> **37% instead of 26%**, and Brier at 0.017 instead of 0.012. Seeds are
+> fixed throughout, yet CPU training and the per-run re-selection of the
+> alert threshold at 97% specificity are not bit-reproducible. Treat the
+> table as **one run's numbers**, not constants; the direction of every
+> comparison below held in both runs.
+
 Read it as: **single-site models barely beat the fixed MEWS threshold; the
 federated model matches the data-pooling oracle — without pooling the data.**
 Cross-hospital testing (train at C, test at B: AUPRC 0.58 vs federated 0.98)
@@ -252,7 +266,7 @@ shows why federation is needed in the first place.
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-**22 tests**, covering:
+**28 tests**, covering:
 
 - **DP noise source** — regression test proving noise is independent every round
   and *not* reproducible from the hospital id (the original bug: the seed was
@@ -266,6 +280,9 @@ shows why federation is needed in the first place.
   nor blends into the aggregate;
 - **API** — role guards on every route, `/api/keys` never serving
   researcher/admin credentials, `/api/whoami` describing only the key presented;
+- **container entrypoint** — its readiness list matches what `State` loads,
+  `--check` exits 0/1 correctly, `--no-train` refuses instead of starting a
+  training run, and the demo-credential warning fires only when it should;
 - plus the original smoke tests: synthetic data invariants (labels, patient-level
   splits, no post-event windows), model forward/round-trip, MC-dropout
   uncertainty, and the explanation contract.
@@ -279,3 +296,156 @@ dashboard front end.
 |---|---|---|
 | `FEDCARE_HMAC_SECRET` | `fedcare-demo-hmac-secret` | Master secret from which each hospital's MAC key is derived. **Public demo value — override it.** |
 | `FEDCARE_API_KEYS` | demo keys | `key:role,key:role` pairs, e.g. `fk-prod-1:clinician,fk-prod-2:admin`. Roles: `clinician`, `researcher`, `admin`. |
+
+## Deployment
+
+Three files take this off a laptop:
+
+| File | Role |
+|---|---|
+| `Dockerfile` | API + dashboard image (Python 3.12-slim, CPU-only torch) |
+| `docker-compose.yml` | one service, two named volumes, **refuses to start without secrets** |
+| `scripts/docker_entrypoint.py` | the image `CMD`: warn on demo credentials → train if needed → serve |
+
+**Scope:** the container runs the *web tier* — FastAPI + dashboard on `:8000`.
+Federated training is not a service; it runs inside the container only on first
+boot, when the model artifacts are missing.
+
+### Quick start
+
+```bash
+export FEDCARE_HMAC_SECRET=$(python -c 'import secrets;print(secrets.token_hex(32))')
+export FEDCARE_API_KEYS=fk-clinician-1:clinician,fk-admin-1:admin
+docker compose up --build
+# open http://localhost:8000/ and paste fk-clinician-1 into the key selector
+```
+
+`docker compose` aborts with a clear error if either variable is unset — it
+will **not** silently fall back to the demo credentials, which are public in
+this repository. Without compose:
+
+```bash
+docker build -t fedcare:0.1.0 .
+docker run --rm -p 8000:8000 \
+  -e FEDCARE_HMAC_SECRET="$(python -c 'import secrets;print(secrets.token_hex(32))')" \
+  -e FEDCARE_API_KEYS="fk-clinician-1:clinician,fk-admin-1:admin" \
+  -v fedcare-artifacts:/app/artifacts -v fedcare-data:/app/data \
+  fedcare:0.1.0
+```
+
+Named volumes rather than bind mounts on purpose: they avoid the uid-`10001`
+permission problems bind mounts cause under Docker Desktop on Windows and
+macOS, and a fresh volume takes its ownership from the image's mountpoint —
+which is why the `Dockerfile` creates `/app/data` and `/app/artifacts`
+explicitly, even though `.dockerignore` keeps their contents out. (Without
+those two `mkdir`s, Docker would create the mountpoints as `root:root` and
+the first boot would fail writing `artifacts/audit.log`.) The trained model
+and the audit log survive `--rm` and container replacement.
+
+### What happens on first boot
+
+`.dockerignore` excludes `data/` and `artifacts/` — both are gitignored and
+both are regenerable — so that the same commit always builds the same image.
+A fresh image therefore starts empty, and `docker_entrypoint.py` runs
+`scripts/run_demo.py --skip-serve`: three synthetic datasets → three local
+models → the federated round → `comparison.json`. Measured from an empty
+directory on the laptop this was developed on: **549 s (~9 minutes)** end to
+end, of which the 10 federated rounds take roughly 20 s each. Only the first
+boot pays that cost; the named volumes keep the result and later boots go
+straight to `serve()`.
+
+To skip training and serve an existing model instead, mount a checkout's
+results in:
+
+```bash
+docker run --rm -p 8000:8000 -e FEDCARE_HMAC_SECRET=... -e FEDCARE_API_KEYS=... \
+  -v "$PWD/artifacts:/app/artifacts" -v "$PWD/data:/app/data" fedcare:0.1.0
+```
+
+The entrypoint can be run directly on any machine, with or without Docker —
+this is how the container path was verified:
+
+```powershell
+python scripts\docker_entrypoint.py --check          # exit 0 = ready, 1 = would train
+python scripts\docker_entrypoint.py --no-train       # fail instead of training
+python scripts\docker_entrypoint.py --host 0.0.0.0   # what the image CMD runs
+```
+
+### Ports
+
+| Port | Published | What |
+|---|---|---|
+| `8000` | yes | FastAPI + dashboard (plain HTTP) |
+| `8093` | **no** | Flower gRPC, bound to `127.0.0.1` inside the container |
+
+### TLS — the application does not terminate it
+
+`Dockerfile` exposes plain HTTP, exactly like `scripts/serve.py` does. **There
+is no TLS anywhere in this application**; terminate it at a reverse proxy:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name demo.example.org;
+    ssl_certificate     /etc/letsencrypt/live/demo.example.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/demo.example.org/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
+```
+
+Publish the app on loopback only — `-p 127.0.0.1:8000:8000`, or
+`ports: ["127.0.0.1:8000:8000"]` in compose — so the proxy is the only way
+in. To bring it up on boot:
+
+```ini
+# /etc/systemd/system/fedcare.service
+[Unit]
+Description=FedCare dashboard (docker compose)
+Requires=docker.service
+After=docker.service
+
+[Service]
+WorkingDirectory=/opt/federated-clinical-ai
+ExecStart=/usr/bin/docker compose up
+ExecStop=/usr/bin/docker compose down
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+### Before you expose the port
+
+- [ ] `FEDCARE_HMAC_SECRET` is a fresh random value, not the demo default — otherwise anyone who has read this repository can forge signed hospital updates.
+- [ ] `FEDCARE_API_KEYS` holds at least one `clinician` key (the dashboard fetches it from `GET /api/keys`) and contains no `fk-*-000` demo key.
+- [ ] TLS terminates at a proxy; the application serves HTTP only.
+- [ ] Only `8000` is published, and bound to `127.0.0.1` where possible.
+- [ ] You have read [Limitations](#limitations--what-this-prototype-does-not-do): this is a research prototype on **synthetic** data. Do not put real patients behind it.
+
+### What was verified, and what was not
+
+No Docker (or podman) exists on the machine this project was developed on, so
+**the image has never been built.** Verified there instead:
+
+| Verified | How |
+|---|---|
+| `--check` reports ready on a full checkout (exit 0) | run directly |
+| bare clone: all 9 missing paths reported, exit 1 | source-only copy of the repo |
+| `--no-train` fails with a hint instead of training | source-only copy |
+| demo-credential warning fires when the env vars are unset | source-only copy |
+| first boot trains from nothing and then serves the dashboard | source-only copy, full pipeline |
+| `docker-compose.yml` parses, with the intended service/volume/port shape | `yaml.safe_load` |
+| the serve path (`fedcare.api.serve`) and role-guarded API | existing tests, **28 passed** after these additions |
+
+Not verified, because it needs a container runtime: that `Dockerfile` builds,
+that the `HEALTHCHECK` behaves as intended, that a fresh named volume really
+inherits the image's mountpoint ownership (the `mkdir`/`chown` above is
+reasoned from Docker's documented behaviour, not observed), and anything about
+image size or build time. Run `docker compose up --build` on a machine with
+Docker before relying on any of it.
