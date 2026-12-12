@@ -2,7 +2,13 @@
 
 This is the seven-phase plan for taking this repository from a hackathon
 prototype to a regulated clinical product, with the **current implementation
-status of each item assessed against commit `da7374d`**.
+status of each item assessed against commit `da7374d`** (no application source
+has changed since, so the marks still hold).
+
+> **Short on time? Jump to the
+> [competition track](#competition-track--what-code-can-do-now)** — six code
+> items you can do alone, the table of what needs other people, and the order
+> to do them in.
 
 Status marks:
 
@@ -179,6 +185,79 @@ Status marks:
 | Monitor bias | ⭕ | No subgroup metrics exist to drift *from* (see Phase 3). |
 | Incident reporting | ⭕ | The audit log records what happened but nothing reports it to anyone. |
 | Control every model update | ⭕ | No model registry, no approval gate, no signed provenance linking a deployed model to its training code and data. |
+| **Clinician override + easy switch-off** | ⭕ | **No override path and no kill switch exist.** The dashboard can only *display* alerts — a clinician cannot suppress, acknowledge or override one, and there is no way to disable alerting short of stopping the server. This is a safety obligation, not a feature: **staff must always be able to override the model, and the system must be easy to switch off.** No model is perfect, so the human has to remain the decision-maker and the off-switch has to be one action away. |
+
+---
+
+## Competition track — what code can do now
+
+The seven phases above are the full path to a clinical product. **This section is
+the subset that needs only a keyboard** — the work that moves a competition
+score from ~9 toward the ceiling without waiting on anyone else. Every item
+maps onto an existing phase.
+
+Effort scale: **S** = under a day · **M** = 1–2 days · **L** = three days or more.
+
+| # | Code item | Status | Effort | Phase |
+|---|---|---|---|---|
+| 1 | **Logistic-regression baseline + NEWS2 alongside MEWS** | ⭕ MEWS ✅ only | **S** | 3 |
+| 2 | **Calibration curves, confidence intervals, results by sex and age** | ⭕ Brier only | **M** | 3 |
+| 3 | **TLS, secure aggregation, poisoning defences, run IDs in signatures** | 🟡 run IDs partial; rest ⭕ | **L** | 4 |
+| 4 | **Remove committed secrets, add real logins** | 🟡 env-overridable, defaults shipped; logins ⭕ | **M** | 4 |
+| 5 | **Run DP on and report the accuracy it costs** | 🟡 implemented, never run at σ>0 | **S** | 4 |
+| 6 | **Data checks, model versioning + rollback, full federated-round test** | 🟡 missingness only; rest ⭕ | **L** | 5 |
+
+Notes on the ones most likely to be misjudged:
+
+- **Item 1 is cheap because `scikit-learn` is already a dependency** — the
+  logistic baseline is a `Pipeline` over the existing window features, and NEWS2
+  is a fixed-threshold score of the same shape as `mews_score()`
+  (`synthetic.py:60`). Without a linear baseline you cannot show the neural
+  model earns its complexity.
+- **Item 5 is the quickest win on this list.** `run_demo.py --dp-sigma N`
+  already works; what is missing is *running it at several σ and tabulating
+  AUROC against ε*. That converts "DP exists but was off" into a measured
+  trade-off you can put on a slide — which is a far stronger answer than a
+  capability claim.
+- **Item 3 is the largest and the least visible to a judge.** Secure aggregation
+  means the server stops seeing individual hospital deltas (a genuine protocol,
+  not a config flag); poisoning defences mean robust aggregation such as Krum or
+  trimmed mean, because HMAC only proves *key possession*.
+- **Item 6's "full federated round" test** is the specific gap already recorded
+  under Phase 5: the current 22 tests drive `SecureFedAvg.aggregate_fit` with
+  constructed objects, but never a real gRPC round trip end to end.
+
+## The half code cannot do
+
+Item 1 above is roughly half of what separates a 9 from a 10. The other half is
+entirely other people:
+
+| Need | Who provides it |
+|---|---|
+| Defined use, success targets and harm list | Clinical lead and hospital partner |
+| Ethics approval, data agreements and DPDP compliance | Hospital ethics committee and legal team |
+| Real multi-hospital data with agreed labels | Hospitals |
+| Validation on an unseen hospital and later time period | You, once data exists |
+| Silent run, then prospective study | Hospital and study team |
+| Quality system and CDSCO approval | Regulatory specialist |
+| Staff training, monitoring and incident reporting | Hospital operations |
+
+No amount of engineering substitutes for any row in that table — which is why
+Phases 1, 6 and 7 stay ⭕ no matter how good the code gets.
+
+## Order of work
+
+1. Find a clinician partner and write the intended-use statement.
+2. Finish the code items above.
+3. Get ethics approval and real data.
+4. Validate on an unseen hospital.
+5. Run silently, then run the prospective study.
+6. Seek approval and monitor after launch.
+
+Real clinical products usually take **years**. Even then, no model is perfect —
+so staff must always be able to override it, and the system must be easy to
+switch off. Those two requirements are recorded as a Phase 7 item above and are
+**not yet implemented**.
 
 ---
 
@@ -223,15 +302,16 @@ open.
 | 4 — Secure it | 9 | 0 | 5 | 4 |
 | 5 — Engineer it properly | 8 | 1 | 4 | 3 |
 | 6 — Prove it on patients | 2 | 0 | 0 | 2 |
-| 7 — Approve and monitor | 7 | 0 | 2 | 5 |
-| **Total** | **48** | **5** | **15** | **28** |
+| 7 — Approve and monitor | 8 | 0 | 2 | 6 |
+| **Total** | **49** | **5** | **15** | **29** |
 
 **Nothing in Phase 1, 6 or 7 can be advanced from this repository** — those are
-people, contracts, ethics and regulatory work. The engineering work that *is*
-available now sits in **Phase 4** (TLS, secure aggregation, poisoning defences,
-removing the committed demo secrets) and **Phase 3** (calibration, confidence
-intervals, subgroup checks, a logistic-regression baseline).
+people, contracts, ethics and regulatory work (with one code exception: the
+Phase 7 **override + kill-switch**, which is implementable now and is listed in
+[the competition track](#competition-track--what-code-can-do-now)).
 
-The single highest-value near-term step is Phase 3's **calibration + confidence
-intervals + subgroups**: it is pure code, it needs no hospital partner, and it
-converts the current point estimates into numbers you can defend.
+The engineering work that *is* available now is collected in the **competition
+track** above — six items, roughly half a person-week for the two S items and
+both L items deferred. Start with item 5 (run DP and report what it costs) and
+item 1 (logistic baseline + NEWS2): cheapest, and they directly strengthen the
+numbers you would present.
