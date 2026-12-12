@@ -155,6 +155,16 @@ def _load_api_keys() -> dict[str, str]:
 
 API_KEYS: dict[str, str] = _load_api_keys()
 
+# Public demo mode. When on, GET /api/keys serves EVERY configured key, so an
+# unauthenticated visitor can use the whole dashboard (Comparison, Privacy,
+# Audit) from a shared link without pasting anything. Default is off, which is
+# the least-privilege behaviour — and the reason that endpoint used to be a
+# vulnerability. Never enable this on a deployment holding anything that
+# matters: anyone with the URL can act as any role.
+OPEN_DEMO: bool = os.environ.get("FEDCARE_OPEN_DEMO", "").strip().lower() in {
+    "1", "true", "yes", "on",
+}
+
 FL_SERVER_PORT = 8093
 
 DISCLAIMER = (

@@ -298,18 +298,30 @@ def whoami(x_api_key: str | None = Header(default=None)):
 
 @app.get("/api/keys")
 def keys():
-    """Bootstrap keys for the dashboard — lowest privilege only.
+    """Bootstrap keys for the dashboard.
 
-    Serves just the clinician-level keys so an unauthenticated caller can never
-    obtain an admin or researcher credential (this endpoint previously returned
-    every key, including `fk-admin-000`, to anyone who could reach the port).
-    Higher-privilege keys come from `FEDCARE_API_KEYS` and must be entered by
-    hand in the dashboard's key selector.
+    Default — least privilege: clinician keys only, so an unauthenticated
+    caller can never obtain an admin or researcher credential. This endpoint
+    previously returned every key, including `fk-admin-000`, to anyone who
+    could reach the port; higher-privilege keys were meant to be typed by hand
+    in the dashboard's key selector.
+
+    With `FEDCARE_OPEN_DEMO` set: every configured key is served instead, so a
+    public demo link opens with the whole dashboard usable and no key prompt.
+    That is an explicit, documented trade-off (README → Configuration) and is
+    off by default.
     """
-    visible = {k: v for k, v in C.API_KEYS.items() if v == "clinician"}
+    if C.OPEN_DEMO:
+        visible = dict(C.API_KEYS)
+        note = ("OPEN DEMO MODE (FEDCARE_OPEN_DEMO): every configured key is "
+                "served - anyone holding this URL can act as any role. "
+                "Demo only; do not enable where it matters.")
+    else:
+        visible = {k: v for k, v in C.API_KEYS.items() if v == "clinician"}
+        note = "clinician keys only; admin/researcher keys must be supplied locally"
     return {
         "keys": [{"key": k, "role": v} for k, v in visible.items()],
-        "note": "clinician keys only; admin/researcher keys must be supplied locally",
+        "note": note,
     }
 
 

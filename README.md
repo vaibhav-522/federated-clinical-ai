@@ -124,7 +124,7 @@ federated-clinical-ai/
 │   ├── evaluate.py     local vs federated vs centralized + lead-time + comm/privacy
 │   ├── api.py          FastAPI endpoints (role-guarded, audited)
 │   └── dashboard/      single-file doctor dashboard (offline, inline SVG charts)
-├── tests/              28 tests: DP noise source, MAC binding, SecureFedAvg, API guards, container entrypoint (pytest -q)
+├── tests/              29 tests: DP noise source, MAC binding, SecureFedAvg, API guards, container entrypoint (pytest -q)
 ├── data/               generated per-hospital windows (never transmitted)
 └── artifacts/          models, fl_history.json, comparison.json, audit.log
 ```
@@ -192,7 +192,7 @@ Read this before quoting any number from this repo.
 
 **Testing**
 
-The suite (`28 tests`) covers HMAC context binding, replay/re-attribution
+The suite (`29 tests`) covers HMAC context binding, replay/re-attribution
 rejection, per-hospital keys, the DP noise source, `SecureFedAvg`'s
 accept/reject path, API role guards, and the container entrypoint's
 readiness/training decisions. It does **not** cover: the full
@@ -266,7 +266,7 @@ shows why federation is needed in the first place.
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-**28 tests**, covering:
+**29 tests**, covering:
 
 - **DP noise source** — regression test proving noise is independent every round
   and *not* reproducible from the hospital id (the original bug: the seed was
@@ -280,6 +280,9 @@ shows why federation is needed in the first place.
   nor blends into the aggregate;
 - **API** — role guards on every route, `/api/keys` never serving
   researcher/admin credentials, `/api/whoami` describing only the key presented;
+- **`FEDCARE_OPEN_DEMO`** — the opt-in that serves every key so a shared demo
+  link opens with no prompt: it applies only when asked for, says so in the
+  response, and restores least-privilege the moment it is switched off;
 - **container entrypoint** — its readiness list matches what `State` loads,
   `--check` exits 0/1 correctly, `--no-train` refuses instead of starting a
   training run, and the demo-credential warning fires only when it should;
@@ -295,7 +298,8 @@ dashboard front end.
 | Variable | Default | Purpose |
 |---|---|---|
 | `FEDCARE_HMAC_SECRET` | `fedcare-demo-hmac-secret` | Master secret from which each hospital's MAC key is derived. **Public demo value — override it.** |
-| `FEDCARE_API_KEYS` | demo keys | `key:role,key:role` pairs, e.g. `fk-prod-1:clinician,fk-prod-2:admin`. Roles: `clinician`, `researcher`, `admin`. |
+| `FEDCARE_API_KEYS` | demo keys | `key:role,key:role` pairs, e.g. `fk-prod-1:clinician,fk-prod-2:admin`. Roles: `clinician`, `researcher`, `admin`. The **first** key in the list is what the dashboard auto-selects on a fresh visit. |
+| `FEDCARE_OPEN_DEMO` | off | Set to `1`/`true` and `GET /api/keys` serves **every** configured key, so a shared link opens the whole dashboard (Comparison, Privacy, Audit) with no key prompt. **Demo only** — anyone holding the URL can act as any role. Off by default, and the default is what the test suite pins. |
 
 ## Deployment
 
@@ -424,6 +428,7 @@ WantedBy=multi-user.target
 
 - [ ] `FEDCARE_HMAC_SECRET` is a fresh random value, not the demo default — otherwise anyone who has read this repository can forge signed hospital updates.
 - [ ] `FEDCARE_API_KEYS` holds at least one `clinician` key (the dashboard fetches it from `GET /api/keys`) and contains no `fk-*-000` demo key.
+- [ ] `FEDCARE_OPEN_DEMO` is **unset**, unless this is a throwaway demo: setting it publishes every configured key — admin included — to whoever asks the endpoint. It exists so a judge link opens with no key prompt, and it is off by default for the same reason `/api/keys` used to be a vulnerability.
 - [ ] TLS terminates at a proxy; the application serves HTTP only.
 - [ ] Only `8000` is published, and bound to `127.0.0.1` where possible.
 - [ ] You have read [Limitations](#limitations--what-this-prototype-does-not-do): this is a research prototype on **synthetic** data. Do not put real patients behind it.
@@ -441,7 +446,7 @@ No Docker (or podman) exists on the machine this project was developed on, so
 | demo-credential warning fires when the env vars are unset | source-only copy |
 | first boot trains from nothing and then serves the dashboard | source-only copy, full pipeline |
 | `docker-compose.yml` parses, with the intended service/volume/port shape | `yaml.safe_load` |
-| the serve path (`fedcare.api.serve`) and role-guarded API | existing tests, **28 passed** after these additions |
+| the serve path (`fedcare.api.serve`) and role-guarded API | existing tests, **29 passed** after these additions |
 
 Not verified, because it needs a container runtime: that `Dockerfile` builds,
 that the `HEALTHCHECK` behaves as intended, that a fresh named volume really

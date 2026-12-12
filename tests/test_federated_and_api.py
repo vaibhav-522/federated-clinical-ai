@@ -274,6 +274,34 @@ def test_api_keys_endpoint_never_leaks_admin_or_researcher(client):
         assert k not in r.text
 
 
+def test_api_keys_open_demo_mode_serves_every_role(client, monkeypatch):
+    """`FEDCARE_OPEN_DEMO` is the only way this endpoint serves a non-clinician key.
+
+    It exists so a shared judge link can open the whole dashboard with no key
+    prompt, but it hands admin credentials to anyone who asks — so it must be
+    an explicit opt-in, it must announce itself in the response, and turning it
+    back off must restore least-privilege (which the test above checks in the
+    default state).
+    """
+    monkeypatch.setattr(C, "OPEN_DEMO", True)
+    r = client.get("/api/keys")
+    served = {k["key"]: k["role"] for k in r.json()["keys"]}
+    assert set(served) == set(C.API_KEYS), "open mode must serve every configured key"
+    assert set(served.values()) == {"clinician", "researcher", "admin"}
+    assert "OPEN DEMO MODE" in r.json()["note"], "the response must say what it is doing"
+
+    # a served key must actually authenticate without loading any model state
+    admin = {"X-API-Key": "fk-admin-000"}
+    assert client.get("/api/whoami", headers=admin).status_code == 200
+    assert client.get("/api/audit", headers=admin).status_code == 200
+
+    # switching it back off must not leave the endpoint open
+    monkeypatch.setattr(C, "OPEN_DEMO", False)
+    r = client.get("/api/keys")
+    assert all(k["role"] == "clinician" for k in r.json()["keys"])
+    assert "fk-admin-000" not in r.text
+
+
 def test_api_role_guards_reject_missing_and_wrong_keys(client):
     # no key at all
     assert client.get("/api/overview").status_code == 401

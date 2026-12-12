@@ -144,7 +144,7 @@ Status marks:
 | Delayed / missing data | 🟡 | Missingness handled (`lab_mask`). Delays not modelled — there is no concept of a late-arriving lab result. |
 | Wrong data | ⭕ | No range validation, no unit checking, no rejection of implausible vitals. |
 | Server outages | 🟡 | Port probing handles a *crashed previous run* (`federated.py`, probes 8093..8143). Nothing handles the API or Flower server being unavailable at inference time — no caching, no queueing, no fail-safe default. |
-| Full tests | 🟡 | **28 tests** covering MAC context binding, replay/re-attribution, per-hospital keys, the DP noise source, `SecureFedAvg` accept/reject, API role guards, and the container entrypoint's readiness/training decisions. **Not covered:** the full Flower gRPC round trip, training convergence, and the dashboard front end. |
+| Full tests | 🟡 | **29 tests** covering MAC context binding, replay/re-attribution, per-hospital keys, the DP noise source, `SecureFedAvg` accept/reject, API role guards (including the `FEDCARE_OPEN_DEMO` opt-in that deliberately serves every key), and the container entrypoint's readiness/training decisions. **Not covered:** the full Flower gRPC round trip, training convergence, and the dashboard front end. |
 | Version control for models and data | 🟡 | Code is in git. `artifacts/` and `data/` are gitignored, so trained models and datasets have no version history and no provenance link to the code that produced them. |
 | Audit trails | ✅ | `security.audit()` appends structured JSON to `artifacts/audit.log` — API access, rejected federated updates, run completion, tamper demo. |
 | Rollback | ⭕ | No model registry, no promotion gate, no way to revert to a previous model version. `global_model.pt` is simply overwritten each run. |
@@ -224,7 +224,7 @@ Notes on the ones most likely to be misjudged:
   not a config flag); poisoning defences mean robust aggregation such as Krum or
   trimmed mean, because HMAC only proves *key possession*.
 - **Item 6's "full federated round" test** is the specific gap already recorded
-  under Phase 5: the current 28 tests drive `SecureFedAvg.aggregate_fit` with
+  under Phase 5: the current 29 tests drive `SecureFedAvg.aggregate_fit` with
   constructed objects, but never a real gRPC round trip end to end.
 
 ## The half code cannot do
