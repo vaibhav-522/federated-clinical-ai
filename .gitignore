@@ -5,3 +5,8 @@ data/
 artifacts/
 .pytest_cache/
 *.egg-info/
+
+# Pitch deck: delivered in the zip and the GitHub release, never in git —
+# it is a generated binary (scripts/make_ppt.py rebuilds it). Listed here so
+# an accidental `git add -A` cannot put back what was deleted from the repo.
+FedCare-SIH-Pitch.pptx
